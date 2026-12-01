@@ -754,7 +754,11 @@ static int RunServices() {
   if (eL >= ncam) eL = -1;
   if (eR >= ncam) eR = -1;
   if (mc >= ncam) mc = -1;
-  if ((eL >= 0 && (eL == ci || eL == ciR)) || (eR >= 0 && (eR == ci || eR == ciR)) || (eL >= 0 && eL == eR)) { std::cout << "[yeux] une meme camera est utilisee deux fois : eye tracking ignore\n"; eL = eR = -1; }
+  if ((eL >= 0 && (eL == ci || eL == ciR)) || (eR >= 0 && (eR == ci || eR == ciR)) || (eL >= 0 && eL == eR)) {
+    std::cout << "[yeux] une meme camera est utilisee deux fois : eye tracking ignore (passthrough gauche = " << ci << ", passthrough droite = " << ciR
+              << ", oeil gauche = " << eL << ", oeil droit = " << eR << " ; -1 = aucune)\n";
+    eL = eR = -1;
+  }
   if (mc >= 0 && (mc == ci || mc == ciR || mc == eL || mc == eR)) { std::cout << "[bouche] la camera de bouche est deja utilisee ailleurs : mouth tracking ignore\n"; mc = -1; }
   if (eL >= 0 || eR >= 0) {
     ar6eye::Options eo;
