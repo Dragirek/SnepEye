@@ -33,6 +33,7 @@
 #ifndef AR6_HAVE_DNN
 #define AR6_HAVE_DNN 0
 #endif
+#include "cam_open.h"
 #include "eye_math.h"      // OneEuro, SplitWords
 #include "mouth_math.h"
 #include "mouth_tracker.h"
@@ -62,6 +63,7 @@ struct Tunables {
   double reactivity = 0.08;  // OneEuro beta
   double roiX = 0, roiY = 0, roiW = 1, roiH = 1;   // zone analysée (parts de l'image)
   std::string fourcc = "auto";
+  int camW = 640, camH = 480, camFps = -1;   // mode demande en premier (0 = ne rien imposer ; cadence -1 = celle de la page Bouche, au moins 30)
   std::string model = "auto";   // modele IA (ONNX, 45 parametres type Project Babble) : auto = babble_model.onnx a cote de l'exe ; none = detection classique
   int rotate = 0;               // rotation de l'image avant le modele : 0, 90, 180, 270 (sens horaire)
   int flip = 0;                 // 1 = miroir horizontal avant le modele
@@ -76,6 +78,9 @@ const char* kDefaultTunables =
     "reactivity=0.08   # plus haut = moins de retard sur les mouvements rapides\n"
     "roi=0,0,1,1       # zone analysee : x,y,largeur,hauteur en parts de l'image (exclut les joues, le nez...)\n"
     "fourcc=auto       # auto | mjpg | yuy2 | none\n"
+    "cam_width=640     # mode demande en premier (0 = ne rien imposer) ; si la camera ne donne pas d'image, d'autres modes sont essayes et notes dans le journal\n"
+    "cam_height=480\n"
+    "cam_fps=-1        # -1 = cadence de la page Bouche (30 au moins) ; 0 = ne pas demander de cadence\n"
     "model=auto        # modele IA ONNX (45 parametres, type Project Babble) : auto = babble_model.onnx a cote de l'exe | chemin complet | none = detection classique\n"
     "rotate=0          # modele IA : rotation de l'image avant analyse (0, 90, 180, 270) pour que le menton soit en bas\n"
     "flip=0            # modele IA : 1 = miroir horizontal (gauche / droite inverses)\n";
@@ -102,6 +107,9 @@ Tunables LoadTunables(const std::string& path, const LogFn& log) {
       else if (k == "smooth") t.smooth = std::stod(v);
       else if (k == "reactivity") t.reactivity = std::stod(v);
       else if (k == "fourcc") t.fourcc = v;
+      else if (k == "cam_width") t.camW = std::max(0, std::stoi(v));
+      else if (k == "cam_height") t.camH = std::max(0, std::stoi(v));
+      else if (k == "cam_fps") t.camFps = std::stoi(v);
       else if (k == "model") t.model = v;
       else if (k == "rotate") t.rotate = std::stoi(v);
       else if (k == "flip") t.flip = std::stoi(v) != 0 ? 1 : 0;
@@ -259,26 +267,13 @@ class Tracker {
 
  private:
   // ------------------------------------------------ caméra
-  bool TryOpen(int api, const std::string& fourcc) {
-    cap_.release();
-    if (!cap_.open(opt_.cam, api)) return false;
-    if (fourcc == "mjpg") cap_.set(cv::CAP_PROP_FOURCC, cv::VideoWriter::fourcc('M', 'J', 'P', 'G'));
-    else if (fourcc == "yuy2") cap_.set(cv::CAP_PROP_FOURCC, cv::VideoWriter::fourcc('Y', 'U', 'Y', '2'));
-    cap_.set(cv::CAP_PROP_FRAME_WIDTH, 640);
-    cap_.set(cv::CAP_PROP_FRAME_HEIGHT, 480);
-    cap_.set(cv::CAP_PROP_FPS, std::max(30, opt_.fps));
-    cv::Mat f;
-    for (int i = 0; i < 8; i++) if (cap_.read(f) && !f.empty()) return true;
-    cap_.release();
-    return false;
-  }
-
-  bool OpenCamera() {
+  bool OpenCamera(bool verbose) {
     const int api = opt_.backend == 0 ? cv::CAP_MSMF : cv::CAP_DSHOW;
-    bool ok;
-    if (tun_.fourcc == "auto") ok = TryOpen(api, "mjpg") || TryOpen(api, "none");
-    else ok = TryOpen(api, tun_.fourcc);
-    if (ok) { fx_.Reset(); fw_.Reset(); fs_.Reset(); fv_.Reset(); }
+    const int fps = tun_.camFps < 0 ? std::max(30, opt_.fps) : tun_.camFps;
+    std::string got;
+    const bool ok = camopen::OpenBest(cap_, opt_.cam, api, tun_.fourcc, tun_.camW, tun_.camH, fps, log_,
+                                      "[bouche] camera (numero " + std::to_string(opt_.cam) + ")", verbose, &got);
+    if (ok) { log_("[bouche] mode obtenu " + got); fx_.Reset(); fw_.Reset(); fs_.Reset(); fv_.Reset(); }
     return ok;
   }
 
@@ -297,7 +292,7 @@ class Tracker {
         continue;
       }
       if (!cap_.isOpened()) {
-        if (!OpenCamera()) {
+        if (!OpenCamera(!warned)) {
           if (!warned) { log_("[bouche] camera (numero " + std::to_string(opt_.cam) + ") introuvable ou muette : je reessaie toutes les 3 s"); warned = true; }
           std::unique_lock<std::mutex> l(cvMu_);
           cv_.wait_for(l, std::chrono::seconds(3), [this] { return stop_ || !enabled_; });

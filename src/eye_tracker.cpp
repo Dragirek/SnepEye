@@ -21,6 +21,7 @@
 #include <opencv2/imgproc.hpp>
 #include <opencv2/videoio.hpp>
 
+#include "cam_open.h"
 #include "eye_math.h"
 #include "eye_pupil.h"
 #include "eye_tracker.h"
@@ -42,6 +43,7 @@ struct Tunables {
   double smooth = 2.0;      // OneEuro minCutoff (Hz) : plus bas = plus stable à l'arrêt
   double reactivity = 0.05; // OneEuro beta
   std::string fourcc = "auto";  // auto | mjpg | yuy2 | none
+  int camW = 320, camH = 240, camFps = 120;   // mode demande en premier (0 = ne rien imposer) ; d'autres modes sont essayes si la camera ne donne pas d'image
 };
 
 const char* kDefaultTunables =
@@ -58,7 +60,10 @@ const char* kDefaultTunables =
     "smooth=2.0         # Hz : plus bas = plus stable a l'arret, plus haut = plus nerveux\n"
     "reactivity=0.05    # plus haut = moins de retard sur les saccades\n"
     "# --- camera ---\n"
-    "fourcc=auto        # auto | mjpg | yuy2 | none (format demande a la camera)\n";
+    "fourcc=auto        # auto | mjpg | yuy2 | none (format demande a la camera)\n"
+    "cam_width=320      # mode demande en premier (0 = ne rien imposer) ; si la camera ne donne pas d'image, d'autres modes sont essayes et notes dans le journal\n"
+    "cam_height=240\n"
+    "cam_fps=120        # 0 = ne pas demander de cadence (les GC0308 courantes font 30 i/s en 640x480 YUY2)\n";
 
 std::string Trim(const std::string& s) {
   size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
@@ -91,6 +96,9 @@ Tunables LoadTunables(const std::string& path, const LogFn& log) {
       else if (k == "smooth") t.smooth = std::stod(v);
       else if (k == "reactivity") t.reactivity = std::stod(v);
       else if (k == "fourcc") t.fourcc = v;
+      else if (k == "cam_width") t.camW = std::max(0, std::stoi(v));
+      else if (k == "cam_height") t.camH = std::max(0, std::stoi(v));
+      else if (k == "cam_fps") t.camFps = std::max(0, std::stoi(v));
     } catch (...) { log("[yeux] valeur invalide ignoree : " + k + "=" + v); }
   }
   return t;
@@ -211,26 +219,14 @@ class Tracker {
   }
 
   // ------------------------------------------------ caméras
-  bool TryOpen(Eye& e, int api, const std::string& fourcc) {
-    e.cap.release();
-    if (!e.cap.open(e.cam, api)) return false;
-    if (fourcc == "mjpg") e.cap.set(cv::CAP_PROP_FOURCC, cv::VideoWriter::fourcc('M', 'J', 'P', 'G'));
-    else if (fourcc == "yuy2") e.cap.set(cv::CAP_PROP_FOURCC, cv::VideoWriter::fourcc('Y', 'U', 'Y', '2'));
-    e.cap.set(cv::CAP_PROP_FRAME_WIDTH, 320);
-    e.cap.set(cv::CAP_PROP_FRAME_HEIGHT, 240);
-    e.cap.set(cv::CAP_PROP_FPS, 120);
-    cv::Mat f;
-    for (int i = 0; i < 8; i++) if (e.cap.read(f) && !f.empty()) return true;   // la camera doit vraiment donner des images
-    e.cap.release();
-    return false;
-  }
-
-  bool OpenEye(Eye& e) {
+  bool OpenEye(Eye& e, bool verbose) {
     const int api = opt_.backend == 0 ? cv::CAP_MSMF : cv::CAP_DSHOW;
-    bool ok = false;
-    if (tun_.fourcc == "auto") ok = TryOpen(e, api, "mjpg") || TryOpen(e, api, "none");
-    else ok = TryOpen(e, api, tun_.fourcc);
-    if (!ok) return false;
+    const char* name = e.idx == 0 ? "gauche" : "droit";
+    std::string got;
+    if (!camopen::OpenBest(e.cap, e.cam, api, tun_.fourcc, tun_.camW, tun_.camH, tun_.camFps, log_,
+                           std::string("[yeux] ") + name + " (numero " + std::to_string(e.cam) + ")", verbose, &got))
+      return false;
+    log_(std::string("[yeux] camera ") + name + " : mode obtenu " + got);
     e.det.Reset();
     std::lock_guard<std::mutex> l(e.m);
     e.blink = eye::BlinkState();
@@ -257,7 +253,7 @@ class Tracker {
         continue;
       }
       if (!e.cap.isOpened()) {
-        if (!OpenEye(e)) {
+        if (!OpenEye(e, !warned)) {
           if (!warned) {
             log_(std::string("[yeux] camera ") + name + " (numero " + std::to_string(e.cam) + ") introuvable ou muette : je reessaie toutes les 3 s");
             warned = true;
