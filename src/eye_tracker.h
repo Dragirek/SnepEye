@@ -17,6 +17,8 @@ struct Options {
   int camL = -1, camR = -1;     // numéros de caméra OpenCV (-1 = pas de caméra pour cet oeil)
   int fps = 90;                 // cadence de traitement visée par oeil (la caméra peut aller plus vite : les images en trop sont ignorées)
   int backend = 0;              // 0 = MSMF (même numérotation que la liste des caméras), 1 = DSHOW
+  int reqW = 0, reqH = 0, reqFps = 0;   // mode choisi dans la page Yeux (0 = automatique : reglages de ar6dof_eye.txt puis repli)
+  std::string reqFourcc = "auto";       // "mjpg" | "yuy2" | "none" (ne rien imposer) pour le mode choisi
   bool startEnabled = true;     // ouvrir les caméras tout de suite (sinon attendre la commande EYE 1)
   std::string dataDir;          // dossier de ar6dof_eye.txt (réglages) et ar6dof_eye_cal.txt (étalonnage)
 };

@@ -251,6 +251,11 @@ static void SaveConfig() {
   for (const auto& kv : g_cfg) f << kv.first << "=" << kv.second << "\n";
 }
 
+static std::string SavedStr(const char* key, const std::string& def) {
+  auto it = g_cfg.find(key);
+  return it != g_cfg.end() && !it->second.empty() ? it->second : def;
+}
+
 static int SavedInt(const char* key, int def, int lo, int hi) {
   auto it = g_cfg.find(key);
   if (it != g_cfg.end()) {
@@ -763,12 +768,14 @@ static int RunServices() {
   if (eL >= 0 || eR >= 0) {
     ar6eye::Options eo;
     eo.camL = eL; eo.camR = eR; eo.fps = SavedInt("eyefps", 90, 10, 240); eo.backend = SavedInt("eyebackend", 0, 0, 1);
+    eo.reqW = SavedInt("eyew", 0, 0, 8192); eo.reqH = SavedInt("eyeh", 0, 0, 8192); eo.reqFps = SavedInt("eyecamfps", 0, 0, 1000); eo.reqFourcc = SavedStr("eyefourcc", "auto");
     eo.startEnabled = false; eo.dataDir = ExeDir();
     ar6eye::Start(eo, [](const std::string& m) { std::cout << m << std::endl; });
   }
   if (mc >= 0) {
     ar6mouth::Options mo;
     mo.cam = mc; mo.fps = SavedInt("mouthfps", 60, 10, 120); mo.backend = SavedInt("mouthbackend", 0, 0, 1);
+    mo.reqW = SavedInt("mouthw", 0, 0, 8192); mo.reqH = SavedInt("mouthh", 0, 0, 8192); mo.reqFps = SavedInt("mouthcamfps", 0, 0, 1000); mo.reqFourcc = SavedStr("mouthfourcc", "auto");
     mo.startEnabled = false; mo.dataDir = ExeDir();
     ar6mouth::Start(mo, [](const std::string& m) { std::cout << m << std::endl; });
   }
@@ -1002,11 +1009,13 @@ int main(int argc, char** argv) {
     if (eyeOn) {
       ar6eye::Options eo;
       eo.camL = eyeCamL; eo.camR = eyeCamR; eo.fps = eyeFps; eo.backend = eyeBackend; eo.dataDir = ExeDir();
+      eo.reqW = SavedInt("eyew", 0, 0, 8192); eo.reqH = SavedInt("eyeh", 0, 0, 8192); eo.reqFps = SavedInt("eyecamfps", 0, 0, 1000); eo.reqFourcc = SavedStr("eyefourcc", "auto");
       ar6eye::Start(eo, [](const std::string& m) { std::cout << m << std::endl; });
     }
     if (mouthOn) {
       ar6mouth::Options mo;
       mo.cam = mouthCam; mo.fps = mouthFps; mo.backend = mouthBackend; mo.startEnabled = true; mo.dataDir = ExeDir();
+      mo.reqW = SavedInt("mouthw", 0, 0, 8192); mo.reqH = SavedInt("mouthh", 0, 0, 8192); mo.reqFps = SavedInt("mouthcamfps", 0, 0, 1000); mo.reqFourcc = SavedStr("mouthfourcc", "auto");
       ar6mouth::Start(mo, [](const std::string& m) { std::cout << m << std::endl; });
     }
     double best = -1;

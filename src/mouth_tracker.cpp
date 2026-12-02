@@ -269,9 +269,10 @@ class Tracker {
   // ------------------------------------------------ caméra
   bool OpenCamera(bool verbose) {
     const int api = opt_.backend == 0 ? cv::CAP_MSMF : cv::CAP_DSHOW;
-    const int fps = tun_.camFps < 0 ? std::max(30, opt_.fps) : tun_.camFps;
+    const bool req = opt_.reqW > 0 && opt_.reqH > 0;     // mode choisi dans la page Bouche ; sinon les reglages de ar6dof_mouth.txt
+    const int fps = req ? opt_.reqFps : (tun_.camFps < 0 ? std::max(30, opt_.fps) : tun_.camFps);
     std::string got;
-    const bool ok = camopen::OpenBest(cap_, opt_.cam, api, tun_.fourcc, tun_.camW, tun_.camH, fps, log_,
+    const bool ok = camopen::OpenBest(cap_, opt_.cam, api, req ? opt_.reqFourcc : tun_.fourcc, req ? opt_.reqW : tun_.camW, req ? opt_.reqH : tun_.camH, fps, log_,
                                       "[bouche] camera (numero " + std::to_string(opt_.cam) + ")", verbose, &got);
     if (ok) { log_("[bouche] mode obtenu " + got); fx_.Reset(); fw_.Reset(); fs_.Reset(); fv_.Reset(); }
     return ok;

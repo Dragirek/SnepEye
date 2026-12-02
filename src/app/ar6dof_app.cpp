@@ -95,8 +95,8 @@ enum {
   ID_LANG = 100, ID_CAMTYPE, ID_CAM, ID_CAM_REFRESH, ID_CAMR_REFRESH, ID_EYEL_REFRESH, ID_EYER_REFRESH, ID_MOUTH_REFRESH, ID_CAMR, ID_CAMHINT, ID_MODE, ID_W, ID_H, ID_FPS, ID_BACKEND, ID_MFDIRECT, ID_TRACKMODE, ID_MONODEPTH,
   ID_PORT, ID_PORT_REFRESH, ID_CALDIR, ID_CALBROWSE, ID_BASE, ID_IMUSTAT, ID_MOUNTMSG,
   ID_UDP, ID_SHARE, ID_BLE, ID_AUTOTRACK,
-  ID_EYE, ID_EYEL, ID_EYER, ID_EYEFPS, ID_EYEBACK, ID_EYE_CAL, ID_EYE_RECENTER, ID_EYE_CLEAR, ID_EYE_FOV, ID_EYESTAT,
-  ID_MOUTH, ID_MOUTHCAM, ID_MOUTHFPS, ID_MOUTHBACK, ID_MC_NEUTRAL, ID_MC_OPEN, ID_MC_WIDE, ID_MC_NARROW, ID_MC_CLEAR, ID_MOUTHSTAT,
+  ID_EYE, ID_EYEL, ID_EYER, ID_EYEMODE, ID_EYEFPS, ID_EYEBACK, ID_EYE_CAL, ID_EYE_RECENTER, ID_EYE_CLEAR, ID_EYE_FOV, ID_EYESTAT,
+  ID_MOUTH, ID_MOUTHCAM, ID_MOUTHMODE, ID_MOUTHFPS, ID_MOUTHBACK, ID_MC_NEUTRAL, ID_MC_OPEN, ID_MC_WIDE, ID_MC_NARROW, ID_MC_CLEAR, ID_MOUTHSTAT,
   ID_PV_CAM, ID_PV_EYE, ID_PV_MOUTH, ID_PVW_CAM, ID_PVW_EYE, ID_PVW_MOUTH, ID_PVW_IMU, ID_PVW_TRK,
   ID_THREADS, ID_KEEP,
   ID_A_RESTART, ID_A_FLOOR, ID_A_YAW, ID_A_SWAP, ID_A_CHECK,
@@ -371,6 +371,163 @@ std::vector<CamMode> QueryModes(int idx) {
   return v;
 }
 
+// ------------------------------------------------------------------ liste « Mode » des caméras des yeux et de la bouche
+// Même principe que la page Caméra, mais tous les formats sont proposés (beaucoup de petites caméras noir et blanc ne font que du YUY2) :
+// « Automatique » garde le comportement d'avant (la sonde essaie plusieurs modes), un mode choisi est demandé tel quel puis, s'il échoue, la sonde retombe sur « Automatique ».
+struct CamModeEntry { int w, h, fps; unsigned long fourcc; };
+const unsigned long kFourccYuy2 = 0x32595559UL, kFourccNv12 = 0x3231564EUL;
+
+// Clé écrite dans la configuration (lue par ar6dof_probe) : mjpg, yuy2 ou none (la caméra choisit : NV12, RGB...).
+const char* FourccKey(unsigned long f) { return f == kFourccMjpg ? "mjpg" : f == kFourccYuy2 ? "yuy2" : "none"; }
+std::wstring FourccShow(unsigned long f) {
+  if (f == kFourccMjpg) return L"MJPEG";
+  if (f == kFourccYuy2) return L"YUY2";
+  if (f == kFourccNv12) return L"NV12";
+  if (f == 0) return L"?";
+  char c[5] = {(char)(f & 255), (char)((f >> 8) & 255), (char)((f >> 16) & 255), (char)((f >> 24) & 255), 0};
+  for (int i = 0; i < 4; i++) if (c[i] < 32 || c[i] > 126) return L"?";
+  return A2W(c);
+}
+
+struct ModeSlot {
+  std::vector<CamModeEntry> list;   // modes proposés (sans « Automatique »)
+  int state = 0;                    // 0 = modes lus ; 1 = une caméra n'a pas répondu (déjà utilisée ?) ; 2 = pas de caméra
+  int selW = 0, selH = 0, selFps = 0;   // mode enregistré (0 = Automatique)
+  std::string selKey = "auto";
+  bool stale = true;                // à relire à la prochaine ouverture de la page (caméras changées, actualisation, premier affichage)
+  int lastA = -2, lastB = -2;       // caméras de la dernière lecture réussie
+};
+ModeSlot g_eyeMode, g_mouthMode;
+
+std::vector<CamModeEntry> ModesWithFormat(int camIdx, bool* answered) {
+  std::vector<CamModeEntry> out;
+  std::vector<CamMode> v = QueryModes(camIdx);
+  if (answered) *answered = !v.empty();
+  for (const auto& m : v) {
+    if (m.w <= 0 || m.h <= 0 || m.fps <= 0) continue;
+    bool dup = false;
+    for (const auto& e : out) if (e.w == m.w && e.h == m.h && e.fps == m.fps && e.fourcc == m.fourcc) dup = true;
+    if (!dup) out.push_back({m.w, m.h, m.fps, m.fourcc});
+  }
+  return out;
+}
+
+// Meilleure résolution (puis cadence) et meilleure cadence (puis résolution) de la liste ; -1 si un seul mode.
+void BestOfModes(const std::vector<CamModeEntry>& l, int* byRes, int* byFps) {
+  *byRes = *byFps = -1;
+  if (l.size() < 2) return;
+  for (size_t i = 0; i < l.size(); i++) {
+    const CamModeEntry& m = l[i];
+    const long long a = (long long)m.w * m.h;
+    if (*byRes < 0) { *byRes = *byFps = (int)i; continue; }
+    const CamModeEntry& r = l[*byRes];
+    const long long ra = (long long)r.w * r.h;
+    if (a > ra || (a == ra && m.fps > r.fps)) *byRes = (int)i;
+    const CamModeEntry& f = l[*byFps];
+    if (m.fps > f.fps || (m.fps == f.fps && a > (long long)f.w * f.h)) *byFps = (int)i;
+  }
+}
+
+bool SameCamMode(const CamModeEntry& m, const ModeSlot& s) {
+  return m.w == s.selW && m.h == s.selH && m.fps == s.selFps && s.selKey == FourccKey(m.fourcc);
+}
+
+// Remplit la liste : « Automatique », puis les modes. Le mode enregistré, absent de la liste (caméra occupée, autre caméra...), reste visible « (enregistré) ».
+void FillModeCombo(ModeSlot& s, int comboId) {
+  ClearCombo(comboId);
+  AddItem(comboId, s.state == 1 ? Tr(L"Automatique (la caméra n'a pas répondu : modes non lus, cliquer sur Actualiser)",
+                                      L"Automatic (the camera did not answer: modes not read, click Refresh)")
+                                : Tr(L"Automatique (la sonde essaie plusieurs modes)", L"Automatic (the probe tries several modes)"));
+  int byRes, byFps;
+  BestOfModes(s.list, &byRes, &byFps);
+  int sel = 0;
+  for (size_t i = 0; i < s.list.size(); i++) {
+    const CamModeEntry& m = s.list[i];
+    std::wstring t = std::to_wstring(m.w) + L" × " + std::to_wstring(m.h) + Tr(L" à ", L" at ") + std::to_wstring(m.fps) + Tr(L" i/s", L" fps") +
+                     L" · " + FourccShow(m.fourcc);
+    if ((int)i == byRes && (int)i == byFps) t += Tr(L"   ← meilleure résolution et meilleure cadence", L"   ← best resolution and best frame rate");
+    else if ((int)i == byRes) t += Tr(L"   ← meilleure résolution", L"   ← best resolution");
+    else if ((int)i == byFps) t += Tr(L"   ← meilleure cadence", L"   ← best frame rate");
+    AddItem(comboId, t);
+    if (s.selW > 0 && SameCamMode(m, s)) sel = (int)i + 1;
+  }
+  if (s.selW > 0 && sel == 0) {   // mode enregistré non annoncé par la liste actuelle
+    std::string key = s.selKey;
+    unsigned long f = key == "mjpg" ? kFourccMjpg : key == "yuy2" ? kFourccYuy2 : 0;
+    AddItem(comboId, std::to_wstring(s.selW) + L" × " + std::to_wstring(s.selH) + Tr(L" à ", L" at ") + std::to_wstring(s.selFps) + Tr(L" i/s", L" fps") +
+                         L" · " + FourccShow(f) + Tr(L"   (enregistré)", L"   (saved)"));
+    sel = (int)s.list.size() + 1;
+  }
+  SetSel(comboId, sel);
+}
+
+// Relit les modes de la caméra choisie (ou de l'intersection des deux caméras des yeux). camA/camB : numéros de caméra, -1 = aucune.
+void RebuildModeSlot(ModeSlot& s, int comboId, int camA, int camB) {
+  bool prevLoading = g_loading;
+  g_loading = true;
+  s.stale = false;
+  s.state = 0;
+  if (camA < 0 && camB < 0) {
+    s.list.clear();
+    s.state = 2;
+  } else {
+    std::vector<CamModeEntry> keep = s.list;
+    SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+    bool okA = true, okB = true;
+    std::vector<CamModeEntry> a, b;
+    bool useA = camA >= 0, useB = camB >= 0;
+    if (useA) a = ModesWithFormat(camA, &okA);
+    if (useB) b = ModesWithFormat(camB, &okB);
+    SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+    s.list.clear();
+    if ((useA && !okA) || (useB && !okB)) {
+      // une caméra n'a pas répondu (déjà utilisée par un aperçu ?) : si ce sont les mêmes caméras que la dernière lecture, on garde la liste ; sinon seulement le mode enregistré
+      if (camA == s.lastA && camB == s.lastB && !keep.empty()) s.list = keep;
+      else s.state = 1;
+      s.stale = true;   // on réessaiera à la prochaine ouverture de la page
+    } else if (useA && useB) {
+      s.lastA = camA; s.lastB = camB;
+      for (const auto& m : a)
+        for (const auto& n : b)
+          if (m.w == n.w && m.h == n.h && m.fps == n.fps && m.fourcc == n.fourcc) { s.list.push_back(m); break; }
+    } else {
+      s.lastA = camA; s.lastB = camB;
+      s.list = useA ? a : b;
+    }
+  }
+  FillModeCombo(s, comboId);
+  g_loading = prevLoading;
+}
+
+void RebuildEyeModes() { RebuildModeSlot(g_eyeMode, ID_EYEMODE, GetSel(ID_EYEL) - 1, GetSel(ID_EYER) - 1); }
+void RebuildMouthModes() { RebuildModeSlot(g_mouthMode, ID_MOUTHMODE, GetSel(ID_MOUTHCAM) - 1, -1); }
+
+// L'utilisateur a choisi une entrée : 0 = Automatique, sinon un mode de la liste (l'entrée « (enregistré) » ne change rien).
+void OnModeSlotChanged(ModeSlot& s, int comboId) {
+  if (g_loading) return;
+  int i = GetSel(comboId);
+  if (i <= 0) { s.selW = s.selH = s.selFps = 0; s.selKey = "auto"; return; }
+  if ((size_t)i - 1 < s.list.size()) {
+    const CamModeEntry& m = s.list[i - 1];
+    s.selW = m.w; s.selH = m.h; s.selFps = m.fps; s.selKey = FourccKey(m.fourcc);
+  }
+}
+
+void LoadModeSlot(ModeSlot& s, const char* kw, const char* kh, const char* kf, const char* kfc) {
+  s.selW = CfgInt(kw, 0); s.selH = CfgInt(kh, 0); s.selFps = CfgInt(kf, 0);
+  s.selKey = CfgStr(kfc, "auto");
+  if (s.selW <= 0 || s.selH <= 0) { s.selW = s.selH = s.selFps = 0; s.selKey = "auto"; }
+  if (s.selKey != "mjpg" && s.selKey != "yuy2" && s.selKey != "none") s.selKey = "auto";
+}
+
+void SaveModeSlot(const ModeSlot& s, const char* kw, const char* kh, const char* kf, const char* kfc) {
+  const bool on = s.selW > 0 && s.selH > 0;
+  g_cfg[kw] = std::to_string(on ? s.selW : 0);
+  g_cfg[kh] = std::to_string(on ? s.selH : 0);
+  g_cfg[kf] = std::to_string(on ? s.selFps : 0);
+  g_cfg[kfc] = on ? s.selKey : "auto";
+}
+
 // MJPEG seulement (ar6dof_probe demande du MJPEG) ; si la caméra n'en annonce aucun, tous ses modes, avec un avertissement.
 std::vector<ModeEntry> ModesOf(const std::vector<CamMode>& v, bool* nonMjpg) {
   bool anyMjpg = false;
@@ -490,17 +647,21 @@ void RefreshCameras() {
   SetSel(ID_MOUTHCAM, std::min(std::max(sm, 0), n));
   g_loading = prevLoading;
   RebuildModes(false);
+  g_eyeMode.stale = g_mouthMode.stale = true;
+  g_eyeMode.lastA = g_eyeMode.lastB = g_mouthMode.lastA = g_mouthMode.lastB = -2;   // les numéros ont pu changer
+  if (g_page == PG_EYES) RebuildEyeModes();
+  else if (g_page == PG_MOUTH) RebuildMouthModes();
 }
 
 // ------------------------------------------------------------------ configuration <-> champs
 void UpdateEyeEnable() {
   bool on = IsChecked(ID_EYE);
-  for (int id : {ID_EYEL, ID_EYER, ID_EYEFPS, ID_EYEBACK}) EnableWindow(H(id), on);
+  for (int id : {ID_EYEL, ID_EYER, ID_EYEMODE, ID_EYEFPS, ID_EYEBACK}) EnableWindow(H(id), on);
 }
 
 void UpdateMouthEnable() {
   bool on = IsChecked(ID_MOUTH);
-  for (int id : {ID_MOUTHCAM, ID_MOUTHFPS, ID_MOUTHBACK}) EnableWindow(H(id), on);
+  for (int id : {ID_MOUTHCAM, ID_MOUTHMODE, ID_MOUTHFPS, ID_MOUTHBACK}) EnableWindow(H(id), on);
 }
 
 void ConfigToFields() {
@@ -543,6 +704,9 @@ void ConfigToFields() {
   SetSel(ID_EYER, std::min(std::max(CfgInt("eyecamR", 2) + 1, 0), (int)g_cams.size()));
   SetText(ID_EYEFPS, std::to_wstring(CfgInt("eyefps", 90)));
   SetSel(ID_EYEBACK, CfgInt("eyebackend", 0) == 1 ? 1 : 0);
+  LoadModeSlot(g_eyeMode, "eyew", "eyeh", "eyecamfps", "eyefourcc");
+  g_eyeMode.stale = true;
+  FillModeCombo(g_eyeMode, ID_EYEMODE);   // seulement le mode enregistré : les modes sont lus à l'ouverture de la page (pas de lecture des caméras au démarrage)
   UpdateEyeEnable();
   SetText(ID_EYE_FOV, std::to_wstring(CfgInt("app_calfov", 60)));
 
@@ -550,6 +714,9 @@ void ConfigToFields() {
   SetSel(ID_MOUTHCAM, std::min(std::max(CfgInt("mouthcam", -1) + 1, 0), (int)g_cams.size()));
   SetText(ID_MOUTHFPS, std::to_wstring(CfgInt("mouthfps", 60)));
   SetSel(ID_MOUTHBACK, CfgInt("mouthbackend", 0) == 1 ? 1 : 0);
+  LoadModeSlot(g_mouthMode, "mouthw", "mouthh", "mouthcamfps", "mouthfourcc");
+  g_mouthMode.stale = true;
+  FillModeCombo(g_mouthMode, ID_MOUTHMODE);
   UpdateMouthEnable();
 
   SetText(ID_THREADS, std::to_wstring(CfgInt("app_cvthreads", 2)));
@@ -640,11 +807,13 @@ bool SaveFields() {
   g_cfg["eyecamR"] = std::to_string(GetSel(ID_EYER) - 1);
   g_cfg["eyefps"] = std::to_string(efps);
   g_cfg["eyebackend"] = std::to_string(GetSel(ID_EYEBACK) == 1 ? 1 : 0);
+  SaveModeSlot(g_eyeMode, "eyew", "eyeh", "eyecamfps", "eyefourcc");
   g_cfg.erase("windows");   // ancienne option : les fenêtres OpenCV n'existent plus
   g_cfg["mouth"] = IsChecked(ID_MOUTH) ? "1" : "0";
   g_cfg["mouthcam"] = std::to_string(GetSel(ID_MOUTHCAM) - 1);
   g_cfg["mouthfps"] = std::to_string(mfps);
   g_cfg["mouthbackend"] = std::to_string(GetSel(ID_MOUTHBACK) == 1 ? 1 : 0);
+  SaveModeSlot(g_mouthMode, "mouthw", "mouthh", "mouthcamfps", "mouthfourcc");
   g_cfg["app_calfov"] = std::to_string(fov);
   g_cfg["app_ble"] = IsChecked(ID_BLE) ? "1" : "0";
   g_cfg["app_cvthreads"] = std::to_string(thr);
@@ -2051,6 +2220,8 @@ void ApplyLanguage() {
   FillCams(ID_EYEL, true);
   FillCams(ID_EYER, true);
   FillCams(ID_MOUTHCAM, true);
+  FillModeCombo(g_eyeMode, ID_EYEMODE);
+  FillModeCombo(g_mouthMode, ID_MOUTHMODE);
   FillPorts();
   g_loading = false;
   UpdateCamType();
@@ -2347,7 +2518,7 @@ void CreateControls() {
 
   // ---- page 3 : Yeux
   g_buildPage = PG_EYES;
-  CardBox(L"Suivi des yeux (eye tracking)", L"Eye tracking", X, 62, CWd, 216);
+  CardBox(L"Suivi des yeux (eye tracking)", L"Eye tracking", X, 62, CWd, 254);
   Check(L"Activer avec 2 caméras d'œil", L"Enable with 2 eye cameras", X + PAD, 100, CWd - 2 * PAD, ID_EYE);
   Label(L"Œil gauche", L"Left eye", X + PAD, 148, 160);
   Combo(X + C0, 144, CR - 90, ID_EYEL);
@@ -2355,47 +2526,53 @@ void CreateControls() {
   Label(L"Œil droit", L"Right eye", X + PAD, 186, 160);
   Combo(X + C0, 182, CR - 90, ID_EYER);
   Button(L"Actualiser", L"Refresh", X + C0 + CR - 80, 181, 80, 28, ID_EYER_REFRESH);
-  Label(L"Cadence", L"Rate", X + PAD, 224, 160);
-  Edit(X + C0, 220, 76, ID_EYEFPS, true);
-  Label(L"Pilote", L"Driver", X + C0 + 100, 224, 60);
-  Combo(X + C0 + 160, 220, CR - 160, ID_EYEBACK);
+  Label(L"Mode", L"Mode", X + PAD, 224, 160);
+  Combo(X + C0, 220, CR, ID_EYEMODE);
+  SendMessageW(H(ID_EYEMODE), CB_SETDROPPEDWIDTH, S(CR + 100), 0);   // les entrées « ← meilleure résolution » sont longues
+  Label(L"Cadence", L"Rate", X + PAD, 262, 160);
+  Edit(X + C0, 258, 76, ID_EYEFPS, true);
+  Label(L"Pilote", L"Driver", X + C0 + 100, 262, 60);
+  Combo(X + C0 + 160, 258, CR - 160, ID_EYEBACK);
 
-  CardBox(L"Aperçu et étalonnage", L"Preview and calibration", X, 292, CWd, 388);
-  Mk(L"AR6Preview", nullptr, nullptr, 0, X + PVX, 338, PVW, PVH, ID_PVW_EYE);
-  Button(L"Voir l'aperçu", L"Show the preview", X + COLX, 338, COLW, 34, ID_PV_EYE);
-  Button(L"Étalonner (9 points)", L"Calibrate (9 points)", X + COLX, 382, COLW, 34, ID_EYE_CAL);
-  Button(L"Recentrer le regard", L"Recenter the gaze", X + COLX, 426, COLW, 34, ID_EYE_RECENTER);
-  Button(L"Effacer l'étalonnage", L"Clear the calibration", X + COLX, 470, COLW, 34, ID_EYE_CLEAR);
-  Label(L"Champ de vision de l'écran (°)", L"Screen field of view (°)", X + PAD, 536, 230);
-  Edit(X + PAD + 236, 532, 60, ID_EYE_FOV, true);
-  Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + PAD, 568, CWd - 2 * PAD, 40, ID_EYESTAT);
+  CardBox(L"Aperçu et étalonnage", L"Preview and calibration", X, 330, CWd, 356);
+  Mk(L"AR6Preview", nullptr, nullptr, 0, X + PVX, 376, PVW, 156, ID_PVW_EYE);
+  Button(L"Voir l'aperçu", L"Show the preview", X + COLX, 376, COLW, 34, ID_PV_EYE);
+  Button(L"Étalonner (9 points)", L"Calibrate (9 points)", X + COLX, 416, COLW, 34, ID_EYE_CAL);
+  Button(L"Recentrer le regard", L"Recenter the gaze", X + COLX, 456, COLW, 34, ID_EYE_RECENTER);
+  Button(L"Effacer l'étalonnage", L"Clear the calibration", X + COLX, 496, COLW, 34, ID_EYE_CLEAR);
+  Label(L"Champ de vision de l'écran (°)", L"Screen field of view (°)", X + PAD, 548, 230);
+  Edit(X + PAD + 236, 544, 60, ID_EYE_FOV, true);
+  Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + PAD, 578, CWd - 2 * PAD, 34, ID_EYESTAT);
   Label(L"Étalonnage : regarde chaque point sans bouger la tête (Échap pour annuler). Champ de vision : sur un moniteur, 2 × atan(largeur ÷ (2 × distance)), "
         L"par exemple 53° pour un écran de 60 cm vu à 60 cm. Pour un étalonnage plus fidèle, refais-le dans le casque (menu Yeux d'Unity).",
         L"Calibration: look at each dot without moving your head (Esc to cancel). Field of view: on a monitor, 2 × atan(width ÷ (2 × distance)), "
         L"e.g. 53° for a 60 cm screen seen from 60 cm. For a more faithful calibration, redo it in the headset (Unity Eyes menu).",
-        X + PAD, 612, CWd - 2 * PAD, 60);
+        X + PAD, 616, CWd - 2 * PAD, 60);
 
   // ---- page 4 : Bouche
   g_buildPage = PG_MOUTH;
-  CardBox(L"Suivi de la bouche (mouth tracking)", L"Mouth tracking", X, 62, CWd, 170);
+  CardBox(L"Suivi de la bouche (mouth tracking)", L"Mouth tracking", X, 62, CWd, 208);
   Check(L"Activer avec une caméra de bouche", L"Enable with a mouth camera", X + PAD, 100, CWd - 2 * PAD, ID_MOUTH);
   Label(L"Caméra", L"Camera", X + PAD, 148, 160);
   Combo(X + C0, 144, CR - 90, ID_MOUTHCAM);
   Button(L"Actualiser", L"Refresh", X + C0 + CR - 80, 143, 80, 28, ID_MOUTH_REFRESH);
-  Label(L"Cadence", L"Rate", X + PAD, 186, 160);
-  Edit(X + C0, 182, 76, ID_MOUTHFPS, true);
-  Label(L"Pilote", L"Driver", X + C0 + 100, 186, 60);
-  Combo(X + C0 + 160, 182, CR - 160, ID_MOUTHBACK);
+  Label(L"Mode", L"Mode", X + PAD, 186, 160);
+  Combo(X + C0, 182, CR, ID_MOUTHMODE);
+  SendMessageW(H(ID_MOUTHMODE), CB_SETDROPPEDWIDTH, S(CR + 100), 0);
+  Label(L"Cadence", L"Rate", X + PAD, 224, 160);
+  Edit(X + C0, 220, 76, ID_MOUTHFPS, true);
+  Label(L"Pilote", L"Driver", X + C0 + 100, 224, 60);
+  Combo(X + C0 + 160, 220, CR - 160, ID_MOUTHBACK);
 
-  CardBox(L"Aperçu et étalonnage", L"Preview and calibration", X, 246, CWd, 434);
-  Mk(L"AR6Preview", nullptr, nullptr, 0, X + PVX, 292, PVW, PVH, ID_PVW_MOUTH);
-  Button(L"Voir l'aperçu", L"Show the preview", X + COLX, 292, COLW, 34, ID_PV_MOUTH);
-  Button(L"1 · Bouche neutre", L"1 · Neutral mouth", X + COLX, 336, COLW, 34, ID_MC_NEUTRAL);
-  Button(L"2 · Grande ouverture", L"2 · Wide open", X + COLX, 380, COLW, 34, ID_MC_OPEN);
-  Button(L"3 · Sourire large", L"3 · Wide smile", X + COLX, 424, COLW, 34, ID_MC_WIDE);
-  Button(L"4 · Bouche serrée", L"4 · Pursed lips", X + COLX, 468, COLW, 34, ID_MC_NARROW);
-  Button(L"Effacer l'étalonnage", L"Clear the calibration", X + COLX, 512, COLW, 34, ID_MC_CLEAR);
-  Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + PAD, 486, PVW, 56, ID_MOUTHSTAT);
+  CardBox(L"Aperçu et étalonnage", L"Preview and calibration", X, 284, CWd, 392);
+  Mk(L"AR6Preview", nullptr, nullptr, 0, X + PVX, 330, PVW, 156, ID_PVW_MOUTH);
+  Button(L"Voir l'aperçu", L"Show the preview", X + COLX, 330, COLW, 34, ID_PV_MOUTH);
+  Button(L"1 · Bouche neutre", L"1 · Neutral mouth", X + COLX, 370, COLW, 34, ID_MC_NEUTRAL);
+  Button(L"2 · Grande ouverture", L"2 · Wide open", X + COLX, 410, COLW, 34, ID_MC_OPEN);
+  Button(L"3 · Sourire large", L"3 · Wide smile", X + COLX, 450, COLW, 34, ID_MC_WIDE);
+  Button(L"4 · Bouche serrée", L"4 · Pursed lips", X + COLX, 490, COLW, 34, ID_MC_NARROW);
+  Button(L"Effacer l'étalonnage", L"Clear the calibration", X + COLX, 530, COLW, 34, ID_MC_CLEAR);
+  Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + PAD, 496, PVW, 44, ID_MOUTHSTAT);
   Label(L"Clique sur une étape, puis prends l'expression dans la seconde qui suit et garde-la 1,5 s. Les étapes 1 et 2 suffisent pour l'ouverture de la bouche ; "
         L"3 et 4 règlent la largeur. La détection repère la cavité sombre de la bouche : une caméra proche, bien éclairée (ou infrarouge), cadrée sur la bouche. "
         L"La zone analysée se règle dans ar6dof_mouth.txt. AVEC LE MODÈLE IA (fichier babble_model.onnx à côté de l'exe, 45 paramètres) : "
@@ -2404,7 +2581,7 @@ void CreateControls() {
         L"3 and 4 tune the width. Detection finds the dark cavity of the mouth: use a close, well-lit (or infrared) camera framing the mouth. "
         L"The analysed area is set in ar6dof_mouth.txt. WITH THE AI MODEL (babble_model.onnx next to the exe, 45 parameters): "
         L"step 1 = neutral face, steps 2 to 4 = 8 s of free expressions (wide open, smile, pout, tongue, cheeks…).",
-        X + PAD, 556, CWd - 2 * PAD, 112);
+        X + PAD, 546, CWd - 2 * PAD, 118);
 
   // ---- page 5 : Suivi
   g_buildPage = PG_TRACK;
@@ -2457,6 +2634,8 @@ void CreateControls() {
 void OnPageChanged() {
   CalBackground();               // une calibration laissée ouverte sur une autre page est annulée : le suivi reprend
   if (g_page == PG_CALIB) CalPoll(true);
+  if (g_page == PG_EYES && g_eyeMode.stale) RebuildEyeModes();        // avant OnFastTick : un aperçu démarré occuperait les caméras
+  if (g_page == PG_MOUTH && g_mouthMode.stale) RebuildMouthModes();
   OnFastTick();
   if (g_page == PG_SENSORS && GetSel(ID_PORT) > 0) EnsureProbe();   // lecture de l'IMU en direct dans la page Capteurs
   UpdateState();
@@ -2523,6 +2702,18 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
           break;
         case ID_CAM: case ID_CAMR:
           if (code == CBN_SELCHANGE && !g_loading) RebuildModes(true);
+          break;
+        case ID_EYEL: case ID_EYER:
+          if (code == CBN_SELCHANGE && !g_loading) { g_eyeMode.stale = true; RebuildEyeModes(); }
+          break;
+        case ID_MOUTHCAM:
+          if (code == CBN_SELCHANGE && !g_loading) { g_mouthMode.stale = true; RebuildMouthModes(); }
+          break;
+        case ID_EYEMODE:
+          if (code == CBN_SELCHANGE) OnModeSlotChanged(g_eyeMode, ID_EYEMODE);
+          break;
+        case ID_MOUTHMODE:
+          if (code == CBN_SELCHANGE) OnModeSlotChanged(g_mouthMode, ID_MOUTHMODE);
           break;
         case ID_CAM_REFRESH: case ID_CAMR_REFRESH: case ID_EYEL_REFRESH: case ID_EYER_REFRESH: case ID_MOUTH_REFRESH:
           if (code == BN_CLICKED) RefreshCameras();

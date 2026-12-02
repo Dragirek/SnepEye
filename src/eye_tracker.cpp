@@ -223,7 +223,9 @@ class Tracker {
     const int api = opt_.backend == 0 ? cv::CAP_MSMF : cv::CAP_DSHOW;
     const char* name = e.idx == 0 ? "gauche" : "droit";
     std::string got;
-    if (!camopen::OpenBest(e.cap, e.cam, api, tun_.fourcc, tun_.camW, tun_.camH, tun_.camFps, log_,
+    const bool req = opt_.reqW > 0 && opt_.reqH > 0;     // mode choisi dans la page Yeux ; sinon les reglages de ar6dof_eye.txt
+    if (!camopen::OpenBest(e.cap, e.cam, api, req ? opt_.reqFourcc : tun_.fourcc, req ? opt_.reqW : tun_.camW, req ? opt_.reqH : tun_.camH,
+                           req ? opt_.reqFps : tun_.camFps, log_,
                            std::string("[yeux] ") + name + " (numero " + std::to_string(e.cam) + ")", verbose, &got))
       return false;
     log_(std::string("[yeux] camera ") + name + " : mode obtenu " + got);
