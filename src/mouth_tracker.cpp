@@ -324,6 +324,7 @@ class Tracker {
       if (t - lastProc < minInterval) continue;
       if (!cap_.retrieve(frame) || frame.empty()) continue;
       lastProc = t;
+      camopen::Orient(frame, opt_.rot);   // camera montee a l'envers / de cote (page Bouche) : avant la zone analysee
       if (mlOn_) { ProcessMlFrame(frame, t); continue; }
       // zone analysée, puis réduction : tout le reste se fait sur ~160x120
       cv::Rect roi((int)(tun_.roiX * frame.cols), (int)(tun_.roiY * frame.rows), (int)(tun_.roiW * frame.cols), (int)(tun_.roiH * frame.rows));

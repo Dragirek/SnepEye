@@ -19,6 +19,7 @@ struct Options {
   int backend = 0;              // 0 = MSMF (même numérotation que la liste des caméras), 1 = DSHOW
   int reqW = 0, reqH = 0, reqFps = 0;   // mode choisi dans la page Yeux (0 = automatique : reglages de ar6dof_eye.txt puis repli)
   std::string reqFourcc = "auto";       // "mjpg" | "yuy2" | "none" (ne rien imposer) pour le mode choisi
+  int rotL = 0, rotR = 0;               // sens de chaque camera (camopen::Orient : 0 normal, 1 = 180, 2/3 = 90, 4/5 = miroirs)
   bool startEnabled = true;     // ouvrir les caméras tout de suite (sinon attendre la commande EYE 1)
   std::string dataDir;          // dossier de ar6dof_eye.txt (réglages) et ar6dof_eye_cal.txt (étalonnage)
 };

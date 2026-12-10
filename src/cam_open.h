@@ -13,6 +13,19 @@
 
 namespace camopen {
 
+// Sens de la camera (camera montee a l'envers ou de cote) : 0 = normal, 1 = tournee de 180, 2 = 90 a droite (horaire), 3 = 90 a gauche,
+// 4 = miroir gauche <-> droite, 5 = miroir haut <-> bas. Applique a l'image avant toute analyse (l'apercu montre donc l'image corrigee).
+inline void Orient(cv::Mat& m, int o) {
+  if (o <= 0 || o > 5 || m.empty()) return;
+  cv::Mat t;
+  if (o == 1) cv::rotate(m, t, cv::ROTATE_180);
+  else if (o == 2) cv::rotate(m, t, cv::ROTATE_90_CLOCKWISE);
+  else if (o == 3) cv::rotate(m, t, cv::ROTATE_90_COUNTERCLOCKWISE);
+  else if (o == 4) cv::flip(m, t, 1);
+  else cv::flip(m, t, 0);
+  m = t;
+}
+
 struct Attempt {
   std::string fourcc;   // "mjpg" | "yuy2" | "none" (ne rien imposer)
   int w, h, fps;        // 0 = ne rien imposer

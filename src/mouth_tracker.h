@@ -18,6 +18,7 @@ struct Options {
   int fps = 60;                 // cadence de traitement visée
   int backend = 0;              // 0 = MSMF (même numérotation que la liste des caméras), 1 = DSHOW
   int reqW = 0, reqH = 0, reqFps = 0;   // mode choisi dans la page Bouche (0 = automatique : reglages de ar6dof_mouth.txt puis repli)
+  int rot = 0;                          // sens de la camera (camopen::Orient : 0 normal, 1 = 180, 2/3 = 90, 4/5 = miroirs)
   std::string reqFourcc = "auto";       // "mjpg" | "yuy2" | "none" (ne rien imposer) pour le mode choisi
   bool startEnabled = false;    // ouvrir la caméra tout de suite (sinon attendre la commande MOUTH 1)
   std::string dataDir;          // dossier de ar6dof_mouth.txt (réglages) et ar6dof_mouth_cal.txt (étalonnage)

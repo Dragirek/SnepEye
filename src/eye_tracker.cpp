@@ -198,6 +198,7 @@ class Tracker {
           cv::putText(t, std::string(name) + (enabled_ ? " : attente de la camera..." : " : en veille"), cv::Point(10, 120), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(160, 160, 160), 1, cv::LINE_AA);
         }
       }
+      if (t.cols != 320 || t.rows != 240) cv::resize(t, t, cv::Size(320, 240), 0, 0, cv::INTER_AREA);   // sens different (90 degres) ou camera plus grande : hconcat veut des tuiles identiques
       EyeOut o;
       if (e) { std::lock_guard<std::mutex> l(e->m); o = e->out; }
       char buf[96];
@@ -288,6 +289,7 @@ class Tracker {
       if (frame.channels() == 1) gray = frame;
       else cv::extractChannel(frame, gray, 1);
       if (gray.type() != CV_8UC1) continue;
+      camopen::Orient(gray, e.idx == 0 ? opt_.rotL : opt_.rotR);   // camera montee a l'envers / de cote (page Yeux)
       Process(e, gray, t);
     }
     e.cap.release();

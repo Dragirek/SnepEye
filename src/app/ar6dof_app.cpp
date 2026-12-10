@@ -95,8 +95,8 @@ enum {
   ID_LANG = 100, ID_CAMTYPE, ID_CAM, ID_CAM_REFRESH, ID_CAMR_REFRESH, ID_EYEL_REFRESH, ID_EYER_REFRESH, ID_MOUTH_REFRESH, ID_CAMR, ID_CAMHINT, ID_MODE, ID_W, ID_H, ID_FPS, ID_BACKEND, ID_MFDIRECT, ID_TRACKMODE, ID_MONODEPTH,
   ID_PORT, ID_PORT_REFRESH, ID_CALDIR, ID_CALBROWSE, ID_BASE, ID_IMUSTAT, ID_MOUNTMSG,
   ID_UDP, ID_SHARE, ID_BLE, ID_AUTOTRACK,
-  ID_EYE, ID_EYEL, ID_EYER, ID_EYEMODE, ID_EYEFPS, ID_EYEBACK, ID_EYE_CAL, ID_EYE_RECENTER, ID_EYE_CLEAR, ID_EYE_FOV, ID_EYESTAT,
-  ID_MOUTH, ID_MOUTHCAM, ID_MOUTHMODE, ID_MOUTHFPS, ID_MOUTHBACK, ID_MC_NEUTRAL, ID_MC_OPEN, ID_MC_WIDE, ID_MC_NARROW, ID_MC_CLEAR, ID_MOUTHSTAT,
+  ID_EYE, ID_EYEL, ID_EYER, ID_EYELROT, ID_EYERROT, ID_EYEMODE, ID_EYEFPS, ID_EYEBACK, ID_EYE_CAL, ID_EYE_RECENTER, ID_EYE_CLEAR, ID_EYE_FOV, ID_EYESTAT,
+  ID_MOUTH, ID_MOUTHCAM, ID_MOUTHROT, ID_MOUTHMODE, ID_MOUTHFPS, ID_MOUTHBACK, ID_MC_NEUTRAL, ID_MC_OPEN, ID_MC_WIDE, ID_MC_NARROW, ID_MC_CLEAR, ID_MOUTHSTAT,
   ID_PV_CAM, ID_PV_EYE, ID_PV_MOUTH, ID_PVW_CAM, ID_PVW_EYE, ID_PVW_MOUTH, ID_PVW_IMU, ID_PVW_TRK,
   ID_THREADS, ID_KEEP,
   ID_A_RESTART, ID_A_FLOOR, ID_A_YAW, ID_A_SWAP, ID_A_CHECK,
@@ -312,6 +312,19 @@ void FillBackends(int id) {
   AddItem(id, Tr(L"MSMF (Media Foundation, conseillé)", L"MSMF (Media Foundation, recommended)"));
   AddItem(id, L"DirectShow");
   SetSel(id, sel >= 0 ? sel : 0);
+}
+
+// Sens de la caméra (montée à l'envers ou de côté) : même numérotation que camopen::Orient dans la sonde.
+void FillOrient(int id) {
+  int sel = GetSel(id);
+  ClearCombo(id);
+  AddItem(id, Tr(L"Sens normal", L"Normal"));
+  AddItem(id, Tr(L"Retournée (180°)", L"Upside down (180°)"));
+  AddItem(id, Tr(L"Rotation 90° à droite", L"Rotate 90° right"));
+  AddItem(id, Tr(L"Rotation 90° à gauche", L"Rotate 90° left"));
+  AddItem(id, Tr(L"Miroir gauche ↔ droite", L"Mirror left ↔ right"));
+  AddItem(id, Tr(L"Miroir haut ↕ bas", L"Mirror top ↕ bottom"));
+  SetSel(id, sel >= 0 && sel < 6 ? sel : 0);
 }
 
 void FillTrackModes(int id) {
@@ -656,12 +669,12 @@ void RefreshCameras() {
 // ------------------------------------------------------------------ configuration <-> champs
 void UpdateEyeEnable() {
   bool on = IsChecked(ID_EYE);
-  for (int id : {ID_EYEL, ID_EYER, ID_EYEMODE, ID_EYEFPS, ID_EYEBACK}) EnableWindow(H(id), on);
+  for (int id : {ID_EYEL, ID_EYER, ID_EYELROT, ID_EYERROT, ID_EYEMODE, ID_EYEFPS, ID_EYEBACK}) EnableWindow(H(id), on);
 }
 
 void UpdateMouthEnable() {
   bool on = IsChecked(ID_MOUTH);
-  for (int id : {ID_MOUTHCAM, ID_MOUTHMODE, ID_MOUTHFPS, ID_MOUTHBACK}) EnableWindow(H(id), on);
+  for (int id : {ID_MOUTHCAM, ID_MOUTHROT, ID_MOUTHMODE, ID_MOUTHFPS, ID_MOUTHBACK}) EnableWindow(H(id), on);
 }
 
 void ConfigToFields() {
@@ -704,6 +717,8 @@ void ConfigToFields() {
   SetSel(ID_EYER, std::min(std::max(CfgInt("eyecamR", 2) + 1, 0), (int)g_cams.size()));
   SetText(ID_EYEFPS, std::to_wstring(CfgInt("eyefps", 90)));
   SetSel(ID_EYEBACK, CfgInt("eyebackend", 0) == 1 ? 1 : 0);
+  SetSel(ID_EYELROT, std::min(std::max(CfgInt("eyerotL", 0), 0), 5));
+  SetSel(ID_EYERROT, std::min(std::max(CfgInt("eyerotR", 0), 0), 5));
   LoadModeSlot(g_eyeMode, "eyew", "eyeh", "eyecamfps", "eyefourcc");
   g_eyeMode.stale = true;
   FillModeCombo(g_eyeMode, ID_EYEMODE);   // seulement le mode enregistré : les modes sont lus à l'ouverture de la page (pas de lecture des caméras au démarrage)
@@ -714,6 +729,7 @@ void ConfigToFields() {
   SetSel(ID_MOUTHCAM, std::min(std::max(CfgInt("mouthcam", -1) + 1, 0), (int)g_cams.size()));
   SetText(ID_MOUTHFPS, std::to_wstring(CfgInt("mouthfps", 60)));
   SetSel(ID_MOUTHBACK, CfgInt("mouthbackend", 0) == 1 ? 1 : 0);
+  SetSel(ID_MOUTHROT, std::min(std::max(CfgInt("mouthrot", 0), 0), 5));
   LoadModeSlot(g_mouthMode, "mouthw", "mouthh", "mouthcamfps", "mouthfourcc");
   g_mouthMode.stale = true;
   FillModeCombo(g_mouthMode, ID_MOUTHMODE);
@@ -761,6 +777,45 @@ bool ParseMm(int id, double lo, double hi, double* out) {   // millimètres sais
 }
 
 // Lit les champs et écrit ar6dof_config.txt (les clés inconnues sont conservées).
+// Écrit dans g_cfg les réglages de la caméra du passthrough (w : largeur d'UNE caméra si two).
+void WriteCameraKeys(int w, int h, int f, bool two) {
+  g_cfg["cam"] = std::to_string(std::max(0, GetSel(ID_CAM)));
+  g_cfg["camR"] = two ? std::to_string(std::max(0, GetSel(ID_CAMR))) : std::string("-1");
+  g_cfg["width"] = std::to_string(two ? w * 2 : w);   // toujours la largeur TOTALE de l'image gauche|droite
+  g_cfg["height"] = std::to_string(h);
+  g_cfg["fps"] = std::to_string(f);
+  g_cfg["backend"] = std::to_string(GetSel(ID_BACKEND) == 1 ? 1 : 0);
+  g_cfg["mfdirect"] = IsChecked(ID_MFDIRECT) ? "1" : "0";
+}
+
+// Écrit dans g_cfg les réglages des caméras des yeux et de la bouche (caméra, mode, sens, cadence, pilote).
+void WriteTrackerKeys(int efps, int mfps) {
+  g_cfg["eye"] = IsChecked(ID_EYE) ? "1" : "0";
+  g_cfg["eyecamL"] = std::to_string(GetSel(ID_EYEL) - 1);
+  g_cfg["eyecamR"] = std::to_string(GetSel(ID_EYER) - 1);
+  g_cfg["eyefps"] = std::to_string(efps);
+  g_cfg["eyebackend"] = std::to_string(GetSel(ID_EYEBACK) == 1 ? 1 : 0);
+  g_cfg["eyerotL"] = std::to_string(std::max(0, GetSel(ID_EYELROT)));
+  g_cfg["eyerotR"] = std::to_string(std::max(0, GetSel(ID_EYERROT)));
+  SaveModeSlot(g_eyeMode, "eyew", "eyeh", "eyecamfps", "eyefourcc");
+  g_cfg["mouth"] = IsChecked(ID_MOUTH) ? "1" : "0";
+  g_cfg["mouthcam"] = std::to_string(GetSel(ID_MOUTHCAM) - 1);
+  g_cfg["mouthfps"] = std::to_string(mfps);
+  g_cfg["mouthbackend"] = std::to_string(GetSel(ID_MOUTHBACK) == 1 ? 1 : 0);
+  g_cfg["mouthrot"] = std::to_string(std::max(0, GetSel(ID_MOUTHROT)));
+  SaveModeSlot(g_mouthMode, "mouthw", "mouthh", "mouthcamfps", "mouthfourcc");
+}
+
+// Tout ce que ar6dof_probe lit au démarrage au sujet des caméras : si cette signature change, un mode services déjà lancé doit être relancé.
+std::string TrackerSig() {
+  static const char* kKeys[] = {"cam", "camR", "width", "height", "fps", "backend", "mfdirect",
+                                "eyecamL", "eyecamR", "eyefps", "eyebackend", "eyew", "eyeh", "eyecamfps", "eyefourcc", "eyerotL", "eyerotR",
+                                "mouthcam", "mouthfps", "mouthbackend", "mouthw", "mouthh", "mouthcamfps", "mouthfourcc", "mouthrot"};
+  std::string sig;
+  for (const char* k : kKeys) { sig += CfgStr(k, ""); sig += '|'; }
+  return sig;
+}
+
 bool SaveFields() {
   int w, h, f, udp, efps, mfps, fov, thr;
   if (!ReadInt(ID_W, 320, 8000, L"Largeur", L"Width", &w)) return false;
@@ -784,15 +839,9 @@ bool SaveFields() {
     return false;
   }
   LoadCfg();   // repart du fichier : ce que le programme y a écrit lui-même est conservé
-  g_cfg["cam"] = std::to_string(std::max(0, GetSel(ID_CAM)));
-  g_cfg["camR"] = two ? std::to_string(std::max(0, GetSel(ID_CAMR))) : std::string("-1");
   int ps = GetSel(ID_PORT);
   g_cfg["portname"] = (ps > 0 && (size_t)ps - 1 < g_ports.size()) ? g_ports[ps - 1] : "";
-  g_cfg["width"] = std::to_string(two ? w * 2 : w);   // toujours la largeur TOTALE de l'image gauche|droite
-  g_cfg["height"] = std::to_string(h);
-  g_cfg["fps"] = std::to_string(f);
-  g_cfg["backend"] = std::to_string(GetSel(ID_BACKEND) == 1 ? 1 : 0);
-  g_cfg["mfdirect"] = IsChecked(ID_MFDIRECT) ? "1" : "0";
+  WriteCameraKeys(w, h, f, two);
   g_cfg["trackmode"] = GetSel(ID_TRACKMODE) == 1 ? "1" : "0";
   g_cfg["monodepth"] = std::to_string(mdepth);
   std::string cd = W2A(GetText(ID_CALDIR));
@@ -802,18 +851,8 @@ bool SaveFields() {
   g_cfg["udp"] = std::to_string(udp);
   g_cfg["share"] = IsChecked(ID_SHARE) ? "1" : "0";
   g_cfg["autotrack"] = IsChecked(ID_AUTOTRACK) ? "1" : "0";
-  g_cfg["eye"] = IsChecked(ID_EYE) ? "1" : "0";
-  g_cfg["eyecamL"] = std::to_string(GetSel(ID_EYEL) - 1);
-  g_cfg["eyecamR"] = std::to_string(GetSel(ID_EYER) - 1);
-  g_cfg["eyefps"] = std::to_string(efps);
-  g_cfg["eyebackend"] = std::to_string(GetSel(ID_EYEBACK) == 1 ? 1 : 0);
-  SaveModeSlot(g_eyeMode, "eyew", "eyeh", "eyecamfps", "eyefourcc");
+  WriteTrackerKeys(efps, mfps);
   g_cfg.erase("windows");   // ancienne option : les fenêtres OpenCV n'existent plus
-  g_cfg["mouth"] = IsChecked(ID_MOUTH) ? "1" : "0";
-  g_cfg["mouthcam"] = std::to_string(GetSel(ID_MOUTHCAM) - 1);
-  g_cfg["mouthfps"] = std::to_string(mfps);
-  g_cfg["mouthbackend"] = std::to_string(GetSel(ID_MOUTHBACK) == 1 ? 1 : 0);
-  SaveModeSlot(g_mouthMode, "mouthw", "mouthh", "mouthcamfps", "mouthfourcc");
   g_cfg["app_calfov"] = std::to_string(fov);
   g_cfg["app_ble"] = IsChecked(ID_BLE) ? "1" : "0";
   g_cfg["app_cvthreads"] = std::to_string(thr);
@@ -1169,6 +1208,35 @@ void SendUdp(int port, const std::string& text) {
 
 void SendCmd(char c) { SendUdp(9877, std::string(1, c)); }
 
+// Applique tout de suite (sans « Enregistrer ») les réglages des caméras : ar6dof_probe les lit à son démarrage, donc on les écrit dans
+// ar6dof_config.txt et, si le mode services tourne déjà avec d'autres réglages, on l'arrête (il est relancé tout seul, avec les nouveaux, si une page en a besoin).
+// Les champs invalides ou incomplets sont laissés de côté (aucune boîte de dialogue) ; « Enregistrer » enregistre toujours tout le reste.
+void ApplyLiveConfig() {
+  if (g_loading) return;
+  ScanProbes();
+  LoadCfg();
+  const std::string before = TrackerSig();
+  const bool prevQuiet = g_quietSave;
+  g_quietSave = true;
+  int w = 0, h = 0, f = 0, t = 0, efps = CfgInt("eyefps", 90), mfps = CfgInt("mouthfps", 60);
+  bool okCam = ReadInt(ID_W, 320, 8000, L"", L"", &w) && ReadInt(ID_H, 240, 4000, L"", L"", &h) && ReadInt(ID_FPS, 5, 240, L"", L"", &f);
+  if (ReadInt(ID_EYEFPS, 10, 240, L"", L"", &t)) efps = t;
+  if (ReadInt(ID_MOUTHFPS, 10, 120, L"", L"", &t)) mfps = t;
+  g_quietSave = prevQuiet;
+  const bool two = IsTwoCams();
+  if (two && GetSel(ID_CAM) == GetSel(ID_CAMR)) okCam = false;
+  if (okCam) WriteCameraKeys(w, h, f, two);
+  WriteTrackerKeys(efps, mfps);
+  if (!SaveCfg() || TrackerSig() == before) return;
+  if (g_procs.full) {
+    SetWindowTextW(H(ID_STATUS), Tr(L"Réglage pris en compte : redémarre le suivi pour l'appliquer", L"Setting applied: restart tracking to use it"));
+    g_msgUntil = GetTickCount() + 4000;
+    if (g_msgUntil == 0) g_msgUntil = 1;
+  } else if (g_procs.svc) {
+    SendCmd('Q');   // le mode services se relance avec la nouvelle configuration
+  }
+}
+
 // Commandes en attente : le mode services met ~2 s à ouvrir ses ports, on envoie quand il est prêt.
 struct Pending { DWORD at; int port; std::string text; };
 std::vector<Pending> g_pending;
@@ -1206,6 +1274,7 @@ bool StartServices(bool interactive) {
   g_quietSave = !interactive;
   bool ok = SaveFields();   // le mode services lit ar6dof_config.txt : caméras des yeux et de la bouche, port de l'IMU...
   g_quietSave = false;
+  if (!ok && !interactive) { ApplyLiveConfig(); ok = true; }   // un champ sans rapport est invalide : on écrit au moins les réglages des caméras et on lance quand même
   if (!ok) return false;
   std::wstring cmd = L"\"" + exe + L"\" --services --auto --no-ble --cv-threads " + std::to_wstring(CfgInt("app_cvthreads", 2)) + L" --parent " +
                      std::to_wstring(GetCurrentProcessId());
@@ -1418,7 +1487,7 @@ LRESULT CALLBACK PvProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 void TogglePreview(int idx) {
   g_pvOn[idx] = !g_pvOn[idx];
-  if (g_pvOn[idx]) EnsureProbe();
+  if (g_pvOn[idx]) { ApplyLiveConfig(); EnsureProbe(); }   // l'aperçu doit montrer les caméras choisies maintenant, pas celles du dernier « Enregistrer »
   OnFastTick();
 }
 
@@ -2217,6 +2286,9 @@ void ApplyLanguage() {
   FillTrackModes(ID_TRACKMODE);
   FillBackends(ID_EYEBACK);
   FillBackends(ID_MOUTHBACK);
+  FillOrient(ID_EYELROT);
+  FillOrient(ID_EYERROT);
+  FillOrient(ID_MOUTHROT);
   FillCams(ID_EYEL, true);
   FillCams(ID_EYER, true);
   FillCams(ID_MOUTHCAM, true);
@@ -2254,6 +2326,7 @@ void OnModeChanged() {
   SetText(ID_FPS, std::to_wstring(g_modeList[i].fps));
   g_loading = false;
   UpdateCamHint();
+  ApplyLiveConfig();
 }
 
 void OnSizeEdited() {
@@ -2281,6 +2354,7 @@ void OnCamTypeChanged() {
   }
   UpdateCamType();
   RebuildModes(true);
+  ApplyLiveConfig();
 }
 
 // ------------------------------------------------------------------ construction de la fenêtre
@@ -2521,10 +2595,14 @@ void CreateControls() {
   CardBox(L"Suivi des yeux (eye tracking)", L"Eye tracking", X, 62, CWd, 254);
   Check(L"Activer avec 2 caméras d'œil", L"Enable with 2 eye cameras", X + PAD, 100, CWd - 2 * PAD, ID_EYE);
   Label(L"Œil gauche", L"Left eye", X + PAD, 148, 160);
-  Combo(X + C0, 144, CR - 90, ID_EYEL);
+  Combo(X + C0, 144, 226, ID_EYEL);
+  Combo(X + C0 + 234, 144, 150, ID_EYELROT);
+  SendMessageW(H(ID_EYELROT), CB_SETDROPPEDWIDTH, S(200), 0);
   Button(L"Actualiser", L"Refresh", X + C0 + CR - 80, 143, 80, 28, ID_EYEL_REFRESH);
   Label(L"Œil droit", L"Right eye", X + PAD, 186, 160);
-  Combo(X + C0, 182, CR - 90, ID_EYER);
+  Combo(X + C0, 182, 226, ID_EYER);
+  Combo(X + C0 + 234, 182, 150, ID_EYERROT);
+  SendMessageW(H(ID_EYERROT), CB_SETDROPPEDWIDTH, S(200), 0);
   Button(L"Actualiser", L"Refresh", X + C0 + CR - 80, 181, 80, 28, ID_EYER_REFRESH);
   Label(L"Mode", L"Mode", X + PAD, 224, 160);
   Combo(X + C0, 220, CR, ID_EYEMODE);
@@ -2554,7 +2632,9 @@ void CreateControls() {
   CardBox(L"Suivi de la bouche (mouth tracking)", L"Mouth tracking", X, 62, CWd, 208);
   Check(L"Activer avec une caméra de bouche", L"Enable with a mouth camera", X + PAD, 100, CWd - 2 * PAD, ID_MOUTH);
   Label(L"Caméra", L"Camera", X + PAD, 148, 160);
-  Combo(X + C0, 144, CR - 90, ID_MOUTHCAM);
+  Combo(X + C0, 144, 226, ID_MOUTHCAM);
+  Combo(X + C0 + 234, 144, 150, ID_MOUTHROT);
+  SendMessageW(H(ID_MOUTHROT), CB_SETDROPPEDWIDTH, S(200), 0);
   Button(L"Actualiser", L"Refresh", X + C0 + CR - 80, 143, 80, 28, ID_MOUTH_REFRESH);
   Label(L"Mode", L"Mode", X + PAD, 186, 160);
   Combo(X + C0, 182, CR, ID_MOUTHMODE);
@@ -2701,22 +2781,29 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
           if (code == CBN_SELCHANGE) OnCamTypeChanged();
           break;
         case ID_CAM: case ID_CAMR:
-          if (code == CBN_SELCHANGE && !g_loading) RebuildModes(true);
+          if (code == CBN_SELCHANGE && !g_loading) { RebuildModes(true); ApplyLiveConfig(); }
+          break;
+        case ID_BACKEND: case ID_EYEBACK: case ID_MOUTHBACK: case ID_EYELROT: case ID_EYERROT: case ID_MOUTHROT:
+          if (code == CBN_SELCHANGE) ApplyLiveConfig();
           break;
         case ID_EYEL: case ID_EYER:
-          if (code == CBN_SELCHANGE && !g_loading) { g_eyeMode.stale = true; RebuildEyeModes(); }
+          if (code == CBN_SELCHANGE && !g_loading) { g_eyeMode.stale = true; RebuildEyeModes(); ApplyLiveConfig(); }
           break;
         case ID_MOUTHCAM:
-          if (code == CBN_SELCHANGE && !g_loading) { g_mouthMode.stale = true; RebuildMouthModes(); }
+          if (code == CBN_SELCHANGE && !g_loading) { g_mouthMode.stale = true; RebuildMouthModes(); ApplyLiveConfig(); }
           break;
         case ID_EYEMODE:
-          if (code == CBN_SELCHANGE) OnModeSlotChanged(g_eyeMode, ID_EYEMODE);
+          if (code == CBN_SELCHANGE) { OnModeSlotChanged(g_eyeMode, ID_EYEMODE); ApplyLiveConfig(); }
           break;
         case ID_MOUTHMODE:
-          if (code == CBN_SELCHANGE) OnModeSlotChanged(g_mouthMode, ID_MOUTHMODE);
+          if (code == CBN_SELCHANGE) { OnModeSlotChanged(g_mouthMode, ID_MOUTHMODE); ApplyLiveConfig(); }
           break;
         case ID_CAM_REFRESH: case ID_CAMR_REFRESH: case ID_EYEL_REFRESH: case ID_EYER_REFRESH: case ID_MOUTH_REFRESH:
-          if (code == BN_CLICKED) RefreshCameras();
+          if (code == BN_CLICKED) {
+            RefreshCameras();
+            ApplyLiveConfig();
+            if (g_procs.svc && !g_procs.full) SendCmd('Q');   // le mode services ne connaît que les caméras branchées à son démarrage : il repart et les relit
+          }
           break;
         case ID_W: case ID_H: case ID_FPS:
           if (code == EN_CHANGE) OnSizeEdited();
@@ -2984,6 +3071,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
   FillTrackModes(ID_TRACKMODE);
   FillBackends(ID_EYEBACK);
   FillBackends(ID_MOUTHBACK);
+  FillOrient(ID_EYELROT);
+  FillOrient(ID_EYERROT);
+  FillOrient(ID_MOUTHROT);
   FillCams(ID_CAM, false);
   FillCams(ID_CAMR, false);
   FillCams(ID_EYEL, true);
