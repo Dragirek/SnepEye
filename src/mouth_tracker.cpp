@@ -14,6 +14,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <cstring>
 #include <mutex>
@@ -35,6 +36,9 @@
 #endif
 #include "cam_open.h"
 #include "eye_math.h"      // OneEuro, SplitWords
+#include "face_feat.h"       // suivi du visage sans modele pre-entraine : mesures relatives au visage neutre
+#include "face_model.h"
+#include "face_session.h"    // seance guidee d'apprentissage
 #include "mouth_math.h"
 #include "mouth_tracker.h"
 #include "udp_sender.h"
@@ -67,6 +71,8 @@ struct Tunables {
   std::string model = "auto";   // modele IA (ONNX, 45 parametres type Project Babble) : auto = babble_model.onnx a cote de l'exe ; none = detection classique
   int rotate = 0;               // rotation de l'image avant le modele : 0, 90, 180, 270 (sens horaire)
   int flip = 0;                 // 1 = miroir horizontal avant le modele
+  std::string face = "auto";    // suivi du visage appris pendant la seance guidee (nez, narines, dents, langue, levres, joues) ; off = detection classique seule
+  int voice = 1;                // 1 = la seance dit les consignes a voix haute (utile casque sur la tete) et fait un bip au debut de chaque mesure
 };
 
 const char* kDefaultTunables =
@@ -83,7 +89,9 @@ const char* kDefaultTunables =
     "cam_fps=-1        # -1 = cadence de la page Bouche (30 au moins) ; 0 = ne pas demander de cadence\n"
     "model=auto        # modele IA ONNX (45 parametres, type Project Babble) : auto = babble_model.onnx a cote de l'exe | chemin complet | none = detection classique\n"
     "rotate=0          # modele IA : rotation de l'image avant analyse (0, 90, 180, 270) pour que le menton soit en bas\n"
-    "flip=0            # modele IA : 1 = miroir horizontal (gauche / droite inverses)\n";
+    "flip=0            # modele IA : 1 = miroir horizontal (gauche / droite inverses)\n"
+    "face=auto         # suivi du visage appris par la seance guidee (page Face tracking) : auto | off (detection classique seulement)\n"
+    "voice=1           # seance guidee : 1 = consignes dites a voix haute + bip, 0 = silence (les consignes restent dans le journal)\n";
 
 Tunables LoadTunables(const std::string& path, const LogFn& log) {
   Tunables t;
@@ -113,6 +121,8 @@ Tunables LoadTunables(const std::string& path, const LogFn& log) {
       else if (k == "model") t.model = v;
       else if (k == "rotate") t.rotate = std::stoi(v);
       else if (k == "flip") t.flip = std::stoi(v) != 0 ? 1 : 0;
+      else if (k == "face") t.face = v;
+      else if (k == "voice") t.voice = std::stoi(v) != 0 ? 1 : 0;
       else if (k == "roi") {
         for (char& c : v) if (c == ',') c = ' ';
         std::vector<std::string> w = eye::SplitWords(v);
@@ -190,13 +200,16 @@ class Tracker {
     if (tun_.model != "none") log_("[bouche] cet ar6dof_probe a ete compile sans le module IA d'OpenCV : detection classique");
 #endif
     LoadCalibration();
+    for (auto& f : faceF_) { f.minCutoff = tun_.smooth; f.beta = tun_.reactivity; }
+    faceWanted_ = tun_.face != "off" && !mlWanted_;   // un modele Babble present garde la priorite
+    if (faceWanted_) LoadFaceModel();
     if (!out_.Open("127.0.0.1", kPortOut)) log_("[bouche] UDP 9886 indisponible");
     if (!ev_.Open("127.0.0.1", kPortEvent)) log_("[bouche] UDP 9888 indisponible");
     enabled_ = opt_.startEnabled;
     worker_ = std::thread([this] { Worker(); });
     cmdTh_ = std::thread([this] { CmdLoop(); });
     log_(std::string("[bouche] mouth tracking pret (") + (enabled_ ? "camera ouverte" : "en veille : commande MOUTH 1 pour demarrer") + "), cadence visee " +
-         std::to_string(opt_.fps) + " fps, " + (mlWanted_ ? "modele IA : " + modelPath_ : std::string("detection classique (pas de babble_model.onnx)")));
+         std::to_string(opt_.fps) + " fps, " + (mlWanted_ ? "modele IA : " + modelPath_ : faceWanted_ ? std::string("suivi du visage (seance guidee de la page Face tracking") + (FaceReady() ? ", modele charge)" : ", pas encore de modele : detection classique en attendant)") : std::string("detection classique (pas de babble_model.onnx)")));
     return true;
   }
 
@@ -212,6 +225,7 @@ class Tracker {
   bool Preview(cv::Mat* out) {
     previewReq_ = NowS();
     cv::Mat t(240, 320, CV_8UC3, cv::Scalar(30, 30, 30));
+    if (faceWanted_ && FacePreview(t)) { *out = t; return true; }
     if (mlOn_) {   // ce que voit le modele (224x224, apres zone / rotation / miroir) + ses plus gros parametres
       std::lock_guard<std::mutex> l(pm_);
       if (!prevGray_.empty() && camState_ == 1) {
@@ -335,9 +349,204 @@ class Tracker {
       if (small.channels() == 3) cv::cvtColor(small, gray, cv::COLOR_BGR2GRAY);
       else if (small.channels() == 4) cv::cvtColor(small, gray, cv::COLOR_BGRA2GRAY);
       else gray = small;
+      if (faceWanted_ && ProcessFace(gray, t)) continue;
       Process(gray, t);
     }
     cap_.release();
+  }
+
+  // ------------------------------------------------ suivi du visage appris pendant la seance guidee (face_feat.h, face_model.h, face_session.h)
+  bool FaceReady() {
+    std::lock_guard<std::mutex> l(fmu_);
+    return fmodel_.valid && fex_.HasRef();
+  }
+
+  std::string FacePath() const { return opt_.dataDir + "\\ar6dof_face_model.txt"; }
+
+  void LoadFaceModel() {
+    std::ifstream f(FacePath(), std::ios::binary);
+    if (!f) return;
+    const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    facemodel::Model m;
+    if (!m.Parse(text, facefeat::kN, mouth::kAll) || m.ref.size() != (size_t)facefeat::kPix) {
+      log_("[bouche] ar6dof_face_model.txt illisible ou d'une autre version : refais la seance d'apprentissage");
+      return;
+    }
+    int n = 0;
+    for (int o = 0; o < mouth::kAll; o++) n += m.active[o] ? 1 : 0;
+    std::lock_guard<std::mutex> l(fmu_);
+    fmodel_ = m;
+    fex_.SetRefImage(m.ref);
+    log_("[bouche] modele de visage charge (" + std::to_string(n) + " parametres appris)");
+  }
+
+  void SaveFaceModel() {
+    std::string text;
+    { std::lock_guard<std::mutex> l(fmu_); if (!fmodel_.valid) return; text = fmodel_.Serialize(); }
+    std::ofstream f(FacePath(), std::ios::binary | std::ios::trunc);
+    if (!f) { log_("[bouche] impossible d'ecrire " + FacePath()); return; }
+    f << text;
+  }
+
+  // Dit une consigne a voix haute (voix Windows, sans fenetre) : on ne voit pas l'ecran du PC avec le casque sur la tete.
+  void Speak(const std::string& text) {
+    if (!tun_.voice) return;
+    std::string clean;
+    for (char c : text) {
+      if (c == '\'') clean += "''";
+      else if ((unsigned char)c >= 32 && (unsigned char)c < 127 && c != '"' && c != '`' && c != '$') clean += c;
+    }
+    const std::string cmd = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command \"Add-Type -AssemblyName System.Speech; "
+                            "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = 2; $s.Speak('" + clean + "')\"";
+    STARTUPINFOA si;
+    std::memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION pi;
+    std::memset(&pi, 0, sizeof(pi));
+    std::vector<char> buf(cmd.begin(), cmd.end());
+    buf.push_back('\0');
+    if (CreateProcessA(nullptr, buf.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+      CloseHandle(pi.hThread);
+      CloseHandle(pi.hProcess);
+    }
+  }
+
+  // Une image de la zone du visage (gray, deja reduite et orientee). Renvoie vrai si cette image est « consommee » (seance en cours ou modele publie) :
+  // sinon la detection classique s'en occupe (pas encore de modele appris).
+  bool ProcessFace(const cv::Mat& gray, double t) {
+    cv::Mat f;
+    cv::resize(gray, f, cv::Size(facefeat::kW, facefeat::kH), 0, 0, cv::INTER_AREA);
+    if (f.type() != CV_8UC1 || !f.isContinuous()) return false;
+    frames_++;
+    float feat[facefeat::kN], raw[mouth::kAll];
+    bool run = false, session = false;
+    {
+      std::lock_guard<std::mutex> l(fmu_);
+      session = fses_.Active();
+      if (session) {
+        fses_.OnFrame(t, f.data, fex_);
+      } else if (fmodel_.valid && fex_.HasRef()) {
+        fex_.Extract(f.data, feat);
+        fmodel_.Predict(feat, raw);
+        run = true;
+      }
+    }
+    if (session || run) lastSeen_ = t;
+    if (NowS() - previewReq_ < 1.5) {
+      std::lock_guard<std::mutex> l(pm_);
+      f.copyTo(prevFace_);
+      if (run) std::memcpy(prevAll_, raw, sizeof(raw));
+    }
+    if (!run) return session;
+    float v[mouth::kAll];
+    for (int i = 0; i < mouth::kAll; i++) v[i] = std::min(1.f, std::max(0.f, (float)faceF_[i].Filter(raw[i], t)));
+    {
+      std::lock_guard<std::mutex> l(m_);
+      lastOut_.valid = true;
+      lastOut_.jawOpen = v[4];
+    }
+    const uint8_t flags = mouth::kValid | mouth::kCalibrated;
+    using namespace std::chrono;
+    const uint32_t us = (uint32_t)duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+    const uint16_t sq = (uint16_t)(seq_++);
+    uint8_t b2[mouth::kPacket2Size], b3[mouth::kPacket3Size];
+    mouth::Encode2(flags, sq, us, v, b2);
+    mouth::Encode3(flags, sq, us, v + mouth::kShapes, b3);
+    out_.Send(b2, mouth::kPacket2Size);
+    out_.Send(b3, mouth::kPacket3Size);
+    return true;
+  }
+
+  // Vue de controle du visage : l'image analysee, les plus gros parametres, et la consigne de la seance.
+  bool FacePreview(cv::Mat& t) {
+    bool sess, ready;
+    {
+      std::lock_guard<std::mutex> l(fmu_);
+      sess = fses_.Active();
+      ready = fmodel_.valid && fex_.HasRef();
+    }
+    if (!sess && !ready) return false;   // pas encore de modele : l'apercu classique (cavite detectee) reste affiche
+    std::lock_guard<std::mutex> l(pm_);
+    if (!prevFace_.empty() && camState_ == 1) {
+      cv::Mat big;
+      cv::resize(prevFace_, big, cv::Size(200, 160), 0, 0, cv::INTER_LINEAR);
+      cv::cvtColor(big, big, cv::COLOR_GRAY2BGR);
+      big.copyTo(t(cv::Rect(0, 0, 200, 160)));
+      if (!sess) {
+        std::array<int, mouth::kAll> idx;
+        for (int i = 0; i < mouth::kAll; i++) idx[i] = i;
+        std::sort(idx.begin(), idx.end(), [&](int a, int b) { return prevAll_[a] > prevAll_[b]; });
+        for (int k = 0; k < 14; k++) {
+          const int i = idx[k];
+          if (prevAll_[i] < 0.02f) break;
+          char b[64];
+          std::snprintf(b, sizeof(b), "%.2f %s", prevAll_[i], mouth::AllName(i));
+          cv::putText(t, b, cv::Point(204, 30 + k * 15), cv::FONT_HERSHEY_SIMPLEX, 0.32, cv::Scalar(255, 255, 0), 1, cv::LINE_AA);
+        }
+      }
+    } else {
+      cv::putText(t, enabled_ ? "attente de la camera..." : "bouche : en veille", cv::Point(10, 120), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(160, 160, 160), 1, cv::LINE_AA);
+    }
+    cv::putText(t, sess ? "seance d'apprentissage du visage" : "suivi du visage", cv::Point(6, 14), cv::FONT_HERSHEY_SIMPLEX, 0.42, cv::Scalar(0, 255, 0), 1, cv::LINE_AA);
+    if (!sessText_.empty()) {   // consigne coupee en lignes de ~36 caracteres
+      std::string rest = sessText_;
+      int y = 182;
+      while (!rest.empty() && y < 236) {
+        std::string line = rest.substr(0, 36);
+        if (rest.size() > 36) { const size_t sp = line.find_last_of(' '); if (sp != std::string::npos && sp > 10) line = line.substr(0, sp); }
+        rest = rest.size() > line.size() ? rest.substr(line.size()) : std::string();
+        while (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
+        cv::putText(t, line, cv::Point(6, y), cv::FONT_HERSHEY_SIMPLEX, 0.45, cv::Scalar(0, 220, 255), 1, cv::LINE_AA);
+        y += 18;
+      }
+    }
+    return true;
+  }
+
+  // Appele toutes les 50 ms par la boucle de commandes : fait avancer la seance (consignes, bips, apprentissage, sauvegarde).
+  void FaceTick() {
+    std::vector<facesession::Event> ev;
+    {
+      std::lock_guard<std::mutex> l(fmu_);
+      ev = fses_.Step(NowS(), fex_, &fmodel_);
+    }
+    for (const auto& e : ev) {
+      if (e.kind == facesession::kPrompt) {
+        const std::string head = e.total > 1 ? std::to_string(e.index + 1) + "/" + std::to_string(e.total) + " " : std::string();
+        log_("[bouche] SEANCE " + head + ": " + e.text);
+        { std::lock_guard<std::mutex> l(pm_); sessText_ = head + e.text; }
+        Event("FACE_PROMPT " + std::to_string(e.index + 1) + " " + std::to_string(e.total) + " " + e.text);
+        Speak(e.speak);
+      } else if (e.kind == facesession::kHold) {
+        if (tun_.voice) Beep(1000, 90);
+        std::lock_guard<std::mutex> l(pm_);
+        if (!sessText_.empty() && sessText_.find(" - TIENS") == std::string::npos) sessText_ += " - TIENS";
+      } else if (e.kind == facesession::kDone) {
+        SaveFaceModel();
+        for (auto& f : faceF_) f.Reset();
+        { std::lock_guard<std::mutex> l(pm_); sessText_.clear(); }
+        log_("[bouche] seance terminee : " + e.text);
+        Event("FSESSION_DONE ok " + e.text);
+        Speak("Seance terminee");
+        SendStatus();
+      } else if (e.kind == facesession::kNeutralDone) {
+        SaveFaceModel();
+        for (auto& f : faceF_) f.Reset();
+        { std::lock_guard<std::mutex> l(pm_); sessText_.clear(); }
+        log_("[bouche] " + e.text);
+        Event("FSESSION_DONE ok " + e.text);
+        SendStatus();
+      } else if (e.kind == facesession::kFail) {
+        { std::lock_guard<std::mutex> l(pm_); sessText_.clear(); }
+        log_("[bouche] seance echouee : " + e.text);
+        Event("FSESSION_DONE fail " + e.text);
+      } else if (e.kind == facesession::kCancelled) {
+        { std::lock_guard<std::mutex> l(pm_); sessText_.clear(); }
+        log_("[bouche] seance annulee");
+      }
+    }
   }
 
   // ------------------------------------------------ mode modele IA
@@ -527,6 +736,12 @@ class Tracker {
                   enabled_ && NowS() - lastSeen_.load() < 0.5 ? 1 : 0, ml ? (mc.hasBase ? 1 : 0) : (c.hasNeutral ? 1 : 0), c.hasOpen ? 1 : 0, c.hasWide ? 1 : 0,
                   c.hasNarrow ? 1 : 0, ml ? (mc.hasBase ? 1 : 0) : (c.Valid() ? 1 : 0), ml ? 1 : 0, mc.hasBase ? 1 : 0, mc.hasRange ? 1 : 0);
     Event(b);
+    if (faceWanted_) {
+      bool sess;
+      { std::lock_guard<std::mutex> l(fmu_); sess = fses_.Active(); }
+      std::snprintf(b, sizeof(b), "FSTATUS face=%d session=%d", FaceReady() ? 1 : 0, sess ? 1 : 0);
+      Event(b);
+    }
   }
 
   void SetEnabled(bool on) {
@@ -534,7 +749,11 @@ class Tracker {
     enabled_ = on;
     { std::lock_guard<std::mutex> l(cvMu_); }
     cv_.notify_all();
-    if (!on) { std::lock_guard<std::mutex> l(pm_); prevGray_.release(); }
+    if (!on) {
+      { std::lock_guard<std::mutex> l(pm_); prevGray_.release(); prevFace_.release(); }
+      std::lock_guard<std::mutex> lf(fmu_);
+      fses_.Cancel();
+    }
     log_(on ? "[bouche] demarrage de la camera" : "[bouche] arret de la camera demande");
   }
 
@@ -625,6 +844,27 @@ class Tracker {
       if (ph == 5 && !mlWanted_) { log_("[bouche] 'range' n'existe qu'avec le modele IA"); ph = 0; }
       if (ph == 5) { BeginPhase(5); log_("[bouche] etalonnage : dans 1 s, fais toutes les expressions (bouche grande ouverte, sourire, moue, langue, joues...) pendant 8 s"); }
       else if (ph) { BeginPhase(ph); log_(mlWanted_ ? "[bouche] etalonnage : visage neutre dans 1 s, tiens-le 1,5 s" : "[bouche] etalonnage : prends l'expression dans 1 s et garde-la 1,5 s"); }
+    } else if (c == "FACE_SESSION" && w.size() >= 2) {
+      if (!faceWanted_) { log_("[bouche] la seance d'apprentissage du visage est desactivee (modele Babble present, ou face=off dans ar6dof_mouth.txt)"); return; }
+      if (w[1] == "0") {
+        std::lock_guard<std::mutex> l(fmu_);
+        fses_.Cancel();
+      } else {
+        SetEnabled(true);
+        { std::lock_guard<std::mutex> l(fmu_); fses_.StartFull(NowS()); }
+        log_("[bouche] seance d'apprentissage : environ 2 minutes 40 ; mets le casque, la premiere consigne arrive dans 10 s");
+      }
+    } else if (c == "FNEUTRAL") {
+      if (!faceWanted_) return;
+      SetEnabled(true);
+      { std::lock_guard<std::mutex> l(fmu_); fses_.StartNeutral(NowS()); }
+      log_("[bouche] visage neutre : detends-toi, bouche fermee, pendant 2 s");
+    } else if (c == "FACE_CLEAR") {
+      { std::lock_guard<std::mutex> l(fmu_); fses_.Cancel(); fmodel_ = facemodel::Model(); fex_ = facefeat::Extractor(); }
+      std::remove(FacePath().c_str());
+      for (auto& f : faceF_) f.Reset();
+      log_("[bouche] modele de visage efface");
+      SendStatus();
     } else if (c == "MCAL_CLEAR") {
       { std::lock_guard<std::mutex> l(cm_); cal_ = mouth::Cal(); mlCal_ = mouth::MlCal(); }
       for (auto& f : mlF_) f.Reset();
@@ -671,6 +911,7 @@ class Tracker {
         done = calPhase_ != 0 && now > calTo_;
       }
       if (done) FinishPhase();
+      if (faceWanted_) FaceTick();
       if (now - lastFpsT >= 1.0) {
         const long f = frames_.load();
         fps_ = (f - fpsPrev_) / (now - lastFpsT);
@@ -708,6 +949,16 @@ class Tracker {
   cv::dnn::Net net_;
 #endif
   eye::OneEuro mlF_[mouth::kShapes];
+  // suivi du visage appris (seance guidee)
+  std::atomic<bool> faceWanted_{false};
+  std::mutex fmu_;                      // protege fex_, fmodel_, fses_
+  facefeat::Extractor fex_;
+  facemodel::Model fmodel_;
+  facesession::Session fses_;
+  eye::OneEuro faceF_[mouth::kAll];
+  float prevAll_[mouth::kAll] = {};     // protege par pm_
+  cv::Mat prevFace_;                    // protege par pm_
+  std::string sessText_;                // protege par pm_
   mouth::MlCal mlCal_;                  // protege par cm_
   float mlOut_[mouth::kShapes] = {};    // protege par m_
   float prevShapes_[mouth::kShapes] = {};   // protege par pm_

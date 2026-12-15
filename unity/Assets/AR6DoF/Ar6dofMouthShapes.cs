@@ -18,6 +18,16 @@ namespace AR6DoF
             TongueLeft = 36, TongueRight = 37, TongueRoll = 38, TongueBendDown = 39, TongueCurlUp = 40, TongueSquish = 41, TongueFlat = 42,
             TongueTwistL = 43, TongueTwistR = 44;
 
+        // Paramètres supplémentaires du suivi du visage appris (séance guidée de la page Face tracking dans l'application) : nez, narines, dents, lèvres, joues.
+        // Disponibles par Ar6dofMouthTracker.GetExtras ; tous à 0 tant que le suivi du visage n'est pas appris (ou avec un modèle Babble).
+        public const int ExtraCount = 9;
+        public const int NostrilFlareL = 0, NostrilFlareR = 1, NoseWrinkle = 2, TeethUpper = 3, TeethLower = 4, LipBiteLower = 5, LipBiteUpper = 6,
+            CheekRaiseL = 7, CheekRaiseR = 8;
+        public static readonly string[] ExtraNames =
+        {
+            "nostrilFlareLeft", "nostrilFlareRight", "noseWrinkle", "teethUpper", "teethLower", "lipBiteLower", "lipBiteUpper", "cheekRaiseLeft", "cheekRaiseRight"
+        };
+
         public static readonly string[] Names =
         {
             "cheekPuffLeft", "cheekPuffRight", "cheekSuckLeft", "cheekSuckRight", "jawOpen", "jawForward", "jawLeft", "jawRight", "noseSneerLeft",

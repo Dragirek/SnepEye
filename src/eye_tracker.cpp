@@ -143,7 +143,7 @@ class Tracker {
   bool Begin() {
     tun_ = LoadTunables(opt_.dataDir + "\\ar6dof_eye.txt", log_);
     if (opt_.camL < 0 && opt_.camR < 0) { log_("[yeux] aucune camera d'oeil configuree"); return false; }
-    int cams[2] = {opt_.camL, opt_.camR};
+    int cams[2] = {opt_.camL, opt_.single ? opt_.camL : opt_.camR};   // une camera pour les deux yeux : l'oeil droit lit l'autre moitie de la meme image
     for (int i = 0; i < 2; i++) {
       if (cams[i] < 0) continue;
       eyes_[i].reset(new Eye());
@@ -158,7 +158,7 @@ class Tracker {
     if (!evOut_.Open("127.0.0.1", kPortEvent)) log_("[yeux] UDP 9885 indisponible");
     enabled_ = opt_.startEnabled;
     for (int i = 0; i < 2; i++)
-      if (eyes_[i]) eyes_[i]->th = std::thread([this, i] { Worker(*eyes_[i]); });
+      if (eyes_[i] && !(opt_.single && i == 1)) eyes_[i]->th = std::thread([this, i] { Worker(*eyes_[i]); });
     cmdTh_ = std::thread([this] { CmdLoop(); });
     log_(std::string("[yeux] eye tracking pret (") + (enabled_ ? "cameras ouvertes" : "en veille : commande EYE 1 pour demarrer") + "), cadence visee " +
          std::to_string(opt_.fps) + " fps par oeil");
@@ -245,6 +245,7 @@ class Tracker {
     double lastProc = 0;
     const double minInterval = 0.9 / std::max(5, opt_.fps);
     while (!stop_) {
+      if (opt_.single && e.idx == 0 && eyes_[1]) eyes_[1]->camState = e.camState.load();   // l'oeil droit n'a pas de thread : il partage la camera de l'oeil gauche
       if (!enabled_) {
         if (e.cap.isOpened()) {   // arrêt demandé : la caméra est libérée, plus aucune charge
           e.cap.release();
@@ -290,6 +291,17 @@ class Tracker {
       else cv::extractChannel(frame, gray, 1);
       if (gray.type() != CV_8UC1) continue;
       camopen::Orient(gray, e.idx == 0 ? opt_.rotL : opt_.rotR);   // camera montee a l'envers / de cote (page Yeux)
+      if (opt_.single && e.idx == 0 && eyes_[1] && gray.cols >= 16) {
+        // une camera pour les deux yeux : on coupe l'image en deux moities (l'orientation choisie s'applique a toute l'image)
+        const int half = gray.cols / 2;
+        cv::Mat a = gray(cv::Rect(0, 0, half, gray.rows)).clone();
+        cv::Mat b = gray(cv::Rect(half, 0, half, gray.rows)).clone();
+        if (opt_.swap) std::swap(a, b);
+        eyes_[1]->camState = 1;
+        Process(*eyes_[1], b, t);
+        Process(e, a, t);
+        continue;
+      }
       Process(e, gray, t);
     }
     e.cap.release();

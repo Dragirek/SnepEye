@@ -57,6 +57,7 @@ int g_buildPage = -1;              // page dont on crée les contrôles (-1 = vi
 struct Card { int page, x, y, w, h; const wchar_t* fr; const wchar_t* en; int steps; };   // steps : étapes de la page Calibration où la carte est visible (0 = toujours)
 std::vector<Card> g_cards;                     // cartes arrondies de chaque page (dessinées par WM_PAINT)
 std::vector<std::pair<HWND, int>> g_pageCtl;   // contrôle -> page
+std::vector<HWND> g_faceEyeCtl, g_faceMouthCtl;   // page Face tracking : contrôles propres à la source « Yeux » / « Bouche » de la carte d'aperçu
 std::vector<std::pair<HWND, int>> g_stepCtl;   // contrôle de la page Calibration -> étapes où il est visible (masque de bits)
 int g_buildSteps = 0;              // masque appliqué aux contrôles et cartes en cours de création (0 = toutes les étapes)
 int g_calStep = 0;                 // étape affichée de la page Calibration (calview::Step)
@@ -95,8 +96,8 @@ enum {
   ID_LANG = 100, ID_CAMTYPE, ID_CAM, ID_CAM_REFRESH, ID_CAMR_REFRESH, ID_EYEL_REFRESH, ID_EYER_REFRESH, ID_MOUTH_REFRESH, ID_CAMR, ID_CAMHINT, ID_MODE, ID_W, ID_H, ID_FPS, ID_BACKEND, ID_MFDIRECT, ID_TRACKMODE, ID_MONODEPTH,
   ID_PORT, ID_PORT_REFRESH, ID_CALDIR, ID_CALBROWSE, ID_BASE, ID_IMUSTAT, ID_MOUNTMSG,
   ID_UDP, ID_SHARE, ID_BLE, ID_AUTOTRACK,
-  ID_EYE, ID_EYEL, ID_EYER, ID_EYELROT, ID_EYERROT, ID_EYEMODE, ID_EYEFPS, ID_EYEBACK, ID_EYE_CAL, ID_EYE_RECENTER, ID_EYE_CLEAR, ID_EYE_FOV, ID_EYESTAT,
-  ID_MOUTH, ID_MOUTHCAM, ID_MOUTHROT, ID_MOUTHMODE, ID_MOUTHFPS, ID_MOUTHBACK, ID_MC_NEUTRAL, ID_MC_OPEN, ID_MC_WIDE, ID_MC_NARROW, ID_MC_CLEAR, ID_MOUTHSTAT,
+  ID_EYEUSE, ID_EYESWAP, ID_FACE_SRC, ID_EYEL, ID_EYER, ID_EYELROT, ID_EYERROT, ID_EYEMODE, ID_EYEFPS, ID_EYEBACK, ID_EYE_CAL, ID_EYE_RECENTER, ID_EYE_CLEAR, ID_EYE_FOV, ID_EYESTAT,
+  ID_MOUTHCAM, ID_MOUTHROT, ID_MOUTHMODE, ID_MOUTHFPS, ID_MOUTHBACK, ID_MC_SESSION, ID_MC_NEUTRAL, ID_MC_CLEAR, ID_MOUTHSTAT,
   ID_PV_CAM, ID_PV_EYE, ID_PV_MOUTH, ID_PVW_CAM, ID_PVW_EYE, ID_PVW_MOUTH, ID_PVW_IMU, ID_PVW_TRK,
   ID_THREADS, ID_KEEP,
   ID_A_RESTART, ID_A_FLOOR, ID_A_YAW, ID_A_SWAP, ID_A_CHECK,
@@ -107,10 +108,10 @@ enum {
   ID_CAL_VTXT, ID_CAL_VDIST, ID_CAL_VMEASURE, ID_CAL_VFIX, ID_CAL_VBACK,
   ID_CAL_GFX_BAR, ID_CAL_GFX_PV, ID_CAL_GFX_TIP, ID_CAL_GFX_GOALS, ID_CAL_GFX_EX, ID_CAL_GFX_PV2, ID_CAL_GFX_VB,
   ID_HELP,
-  ID_NAV0 = 300   // 10 pages : ID_NAV0 .. ID_NAV0 + 9
+  ID_NAV0 = 300   // 9 pages : ID_NAV0 .. ID_NAV0 + 8
 };
-const int kNavCount = 10;
-enum { PG_CAM = 0, PG_CALIB, PG_SENSORS, PG_UNITY, PG_EYES, PG_MOUTH, PG_TRACK, PG_LOG, PG_ADV, PG_HELP };
+const int kNavCount = 9;
+enum { PG_CAM = 0, PG_CALIB, PG_SENSORS, PG_UNITY, PG_FACE, PG_TRACK, PG_LOG, PG_ADV, PG_HELP };
 
 // Modes courants proposés seulement quand la caméra ne répond pas à la question « quels modes as-tu ? » (déjà utilisée par ar6dof_probe, par exemple).
 struct Preset { int w, h, fps; };
@@ -327,6 +328,24 @@ void FillOrient(int id) {
   SetSel(id, sel >= 0 && sel < 6 ? sel : 0);
 }
 
+// Face tracking : usage des caméras d'yeux (0 = désactivés, 1 = une caméra pour les deux yeux, 2 = une caméra par œil) et source affichée dans la carte d'aperçu.
+void FillEyeUse(int id) {
+  int sel = GetSel(id);
+  ClearCombo(id);
+  AddItem(id, Tr(L"Désactivés", L"Disabled"));
+  AddItem(id, Tr(L"Une caméra pour les deux yeux", L"One camera for both eyes"));
+  AddItem(id, Tr(L"Deux caméras (une par œil)", L"Two cameras (one per eye)"));
+  SetSel(id, sel >= 0 && sel < 3 ? sel : 0);
+}
+
+void FillFaceSrc(int id) {
+  int sel = GetSel(id);
+  ClearCombo(id);
+  AddItem(id, Tr(L"Yeux", L"Eyes"));
+  AddItem(id, Tr(L"Bouche et visage", L"Mouth and face"));
+  SetSel(id, sel >= 0 && sel < 2 ? sel : 0);
+}
+
 void FillTrackModes(int id) {
   int sel = GetSel(id);
   ClearCombo(id);
@@ -512,7 +531,7 @@ void RebuildModeSlot(ModeSlot& s, int comboId, int camA, int camB) {
   g_loading = prevLoading;
 }
 
-void RebuildEyeModes() { RebuildModeSlot(g_eyeMode, ID_EYEMODE, GetSel(ID_EYEL) - 1, GetSel(ID_EYER) - 1); }
+void RebuildEyeModes() { RebuildModeSlot(g_eyeMode, ID_EYEMODE, GetSel(ID_EYEL) - 1, GetSel(ID_EYEUSE) == 2 ? GetSel(ID_EYER) - 1 : -1); }
 void RebuildMouthModes() { RebuildModeSlot(g_mouthMode, ID_MOUTHMODE, GetSel(ID_MOUTHCAM) - 1, -1); }
 
 // L'utilisateur a choisi une entrée : 0 = Automatique, sinon un mode de la liste (l'entrée « (enregistré) » ne change rien).
@@ -662,19 +681,20 @@ void RefreshCameras() {
   RebuildModes(false);
   g_eyeMode.stale = g_mouthMode.stale = true;
   g_eyeMode.lastA = g_eyeMode.lastB = g_mouthMode.lastA = g_mouthMode.lastB = -2;   // les numéros ont pu changer
-  if (g_page == PG_EYES) RebuildEyeModes();
-  else if (g_page == PG_MOUTH) RebuildMouthModes();
+  if (g_page == PG_FACE) { RebuildEyeModes(); RebuildMouthModes(); }
 }
 
 // ------------------------------------------------------------------ configuration <-> champs
 void UpdateEyeEnable() {
-  bool on = IsChecked(ID_EYE);
-  for (int id : {ID_EYEL, ID_EYER, ID_EYELROT, ID_EYERROT, ID_EYEMODE, ID_EYEFPS, ID_EYEBACK}) EnableWindow(H(id), on);
+  const int use = GetSel(ID_EYEUSE);   // 0 désactivés, 1 une caméra pour les deux yeux, 2 une caméra par œil
+  for (int id : {ID_EYEL, ID_EYELROT, ID_EYEMODE, ID_EYEFPS, ID_EYEBACK, ID_EYEL_REFRESH}) EnableWindow(H(id), use > 0);
+  for (int id : {ID_EYER, ID_EYERROT, ID_EYER_REFRESH}) EnableWindow(H(id), use == 2);
+  EnableWindow(H(ID_EYESWAP), use == 1);
 }
 
 void UpdateMouthEnable() {
-  bool on = IsChecked(ID_MOUTH);
-  for (int id : {ID_MOUTHCAM, ID_MOUTHROT, ID_MOUTHMODE, ID_MOUTHFPS, ID_MOUTHBACK}) EnableWindow(H(id), on);
+  bool on = GetSel(ID_MOUTHCAM) > 0;   // pas de caméra de bouche = pas de mouth tracking
+  for (int id : {ID_MOUTHROT, ID_MOUTHMODE, ID_MOUTHFPS, ID_MOUTHBACK}) EnableWindow(H(id), on);
 }
 
 void ConfigToFields() {
@@ -712,7 +732,12 @@ void ConfigToFields() {
   SetChecked(ID_BLE, CfgInt("app_ble", 1) != 0);
   SetChecked(ID_AUTOTRACK, CfgInt("autotrack", 1) != 0);
 
-  SetChecked(ID_EYE, CfgInt("eye", 0) != 0);
+  {   // anciennes configurations : « eye=1 » voulait dire deux caméras d'œil
+    int use = CfgInt("eyeuse", -1);
+    if (use < 0 || use > 2) use = CfgInt("eye", 0) != 0 ? 2 : 0;
+    SetSel(ID_EYEUSE, use);
+  }
+  SetChecked(ID_EYESWAP, CfgInt("eyeswap", 0) != 0);
   SetSel(ID_EYEL, std::min(std::max(CfgInt("eyecamL", 1) + 1, 0), (int)g_cams.size()));
   SetSel(ID_EYER, std::min(std::max(CfgInt("eyecamR", 2) + 1, 0), (int)g_cams.size()));
   SetText(ID_EYEFPS, std::to_wstring(CfgInt("eyefps", 90)));
@@ -725,8 +750,7 @@ void ConfigToFields() {
   UpdateEyeEnable();
   SetText(ID_EYE_FOV, std::to_wstring(CfgInt("app_calfov", 60)));
 
-  SetChecked(ID_MOUTH, CfgInt("mouth", 0) != 0);
-  SetSel(ID_MOUTHCAM, std::min(std::max(CfgInt("mouthcam", -1) + 1, 0), (int)g_cams.size()));
+  SetSel(ID_MOUTHCAM, CfgInt("mouth", 0) != 0 ? std::min(std::max(CfgInt("mouthcam", -1) + 1, 0), (int)g_cams.size()) : 0);
   SetText(ID_MOUTHFPS, std::to_wstring(CfgInt("mouthfps", 60)));
   SetSel(ID_MOUTHBACK, CfgInt("mouthbackend", 0) == 1 ? 1 : 0);
   SetSel(ID_MOUTHROT, std::min(std::max(CfgInt("mouthrot", 0), 0), 5));
@@ -790,7 +814,9 @@ void WriteCameraKeys(int w, int h, int f, bool two) {
 
 // Écrit dans g_cfg les réglages des caméras des yeux et de la bouche (caméra, mode, sens, cadence, pilote).
 void WriteTrackerKeys(int efps, int mfps) {
-  g_cfg["eye"] = IsChecked(ID_EYE) ? "1" : "0";
+  g_cfg["eye"] = GetSel(ID_EYEUSE) > 0 ? "1" : "0";
+  g_cfg["eyeuse"] = std::to_string(std::max(0, GetSel(ID_EYEUSE)));
+  g_cfg["eyeswap"] = IsChecked(ID_EYESWAP) ? "1" : "0";
   g_cfg["eyecamL"] = std::to_string(GetSel(ID_EYEL) - 1);
   g_cfg["eyecamR"] = std::to_string(GetSel(ID_EYER) - 1);
   g_cfg["eyefps"] = std::to_string(efps);
@@ -798,7 +824,7 @@ void WriteTrackerKeys(int efps, int mfps) {
   g_cfg["eyerotL"] = std::to_string(std::max(0, GetSel(ID_EYELROT)));
   g_cfg["eyerotR"] = std::to_string(std::max(0, GetSel(ID_EYERROT)));
   SaveModeSlot(g_eyeMode, "eyew", "eyeh", "eyecamfps", "eyefourcc");
-  g_cfg["mouth"] = IsChecked(ID_MOUTH) ? "1" : "0";
+  g_cfg["mouth"] = GetSel(ID_MOUTHCAM) > 0 ? "1" : "0";
   g_cfg["mouthcam"] = std::to_string(GetSel(ID_MOUTHCAM) - 1);
   g_cfg["mouthfps"] = std::to_string(mfps);
   g_cfg["mouthbackend"] = std::to_string(GetSel(ID_MOUTHBACK) == 1 ? 1 : 0);
@@ -809,7 +835,7 @@ void WriteTrackerKeys(int efps, int mfps) {
 // Tout ce que ar6dof_probe lit au démarrage au sujet des caméras : si cette signature change, un mode services déjà lancé doit être relancé.
 std::string TrackerSig() {
   static const char* kKeys[] = {"cam", "camR", "width", "height", "fps", "backend", "mfdirect",
-                                "eyecamL", "eyecamR", "eyefps", "eyebackend", "eyew", "eyeh", "eyecamfps", "eyefourcc", "eyerotL", "eyerotR",
+                                "eye", "eyeuse", "eyeswap", "mouth", "eyecamL", "eyecamR", "eyefps", "eyebackend", "eyew", "eyeh", "eyecamfps", "eyefourcc", "eyerotL", "eyerotR",
                                 "mouthcam", "mouthfps", "mouthbackend", "mouthw", "mouthh", "mouthcamfps", "mouthfourcc", "mouthrot"};
   std::string sig;
   for (const char* k : kKeys) { sig += CfgStr(k, ""); sig += '|'; }
@@ -994,9 +1020,9 @@ void FillRound(HDC dc, RECT r, int rad, COLORREF fill, COLORREF line, bool outli
   if (outline) DeleteObject(p);
 }
 
-const wchar_t* kNavFr[kNavCount] = {L"Caméra", L"Calibration", L"Capteurs", L"Unity", L"Yeux", L"Bouche", L"Suivi", L"Journal", L"Avancé", L"Aide"};
-const wchar_t* kNavEn[kNavCount] = {L"Camera", L"Calibration", L"Sensors", L"Unity", L"Eyes", L"Mouth", L"Tracking", L"Log", L"Advanced", L"Help"};
-const wchar_t* kNavIcon[kNavCount] = {L"\xE722", L"\xE80A", L"\xE9D9", L"\xE71B", L"\xE7B3", L"\xE76E", L"\xE768", L"\xE8A5", L"\xE713", L"\xE897"};   // Segoe Fluent Icons : appareil photo, capteur, lien, œil, lecture, réglages
+const wchar_t* kNavFr[kNavCount] = {L"Caméra", L"Calibration", L"Capteurs", L"Unity", L"Face tracking", L"Suivi", L"Journal", L"Avancé", L"Aide"};
+const wchar_t* kNavEn[kNavCount] = {L"Camera", L"Calibration", L"Sensors", L"Unity", L"Face tracking", L"Tracking", L"Log", L"Advanced", L"Help"};
+const wchar_t* kNavIcon[kNavCount] = {L"\xE722", L"\xE80A", L"\xE9D9", L"\xE71B", L"\xE7B3", L"\xE768", L"\xE8A5", L"\xE713", L"\xE897"};   // Segoe Fluent Icons : appareil photo, capteur, lien, œil, lecture, réglages
 
 // Fond de la fenêtre : titre de l'application, titre de la page et cartes de la page affichée.
 void PaintChrome(HDC dc) {
@@ -1101,12 +1127,14 @@ bool FontExists(const wchar_t* face) {
   return found;
 }
 
+void FaceApplySrc();   // page Face tracking : montre les contrôles de la source choisie (défini plus bas)
 void CalApplyStep();   // page Calibration : montre les contrôles de l'étape en cours (défini plus bas)
 
 void ShowPage(int p) {
   g_page = std::min(std::max(p, 0), kNavCount - 1);
   for (const auto& pc : g_pageCtl) ShowWindow(pc.first, (pc.second < 0 || pc.second == g_page) ? SW_SHOW : SW_HIDE);
   if (g_page == PG_CALIB) CalApplyStep();
+  if (g_page == PG_FACE) FaceApplySrc();
   if (g_page == PG_HELP) g_helpStart = GetTickCount();   // l'animation repart du début
   RedrawWindow(g_wnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
@@ -1125,6 +1153,16 @@ DWORD g_svcReadyAt = 0, g_svcIdleSince = 0, g_svcLastStart = 0, g_svcStopDeadlin
 bool g_startAfterSvc = false;                  // « Démarrer le suivi » demandé pendant que le mode services tourne : on attend sa fin
 bool g_pvOn[3] = {false, false, false};        // aperçus demandés par l'utilisateur : caméra stéréo, yeux, bouche
 std::string g_lastImu, g_lastMount, g_lastEye, g_lastMouth;   // derniers messages du journal (affichés dans leur page)
+
+// Page Face tracking : la carte d'aperçu montre soit les yeux, soit la bouche. On cache les contrôles de l'autre et on arrête son aperçu (une seule caméra de suivi lue à la fois par l'aperçu).
+void FaceApplySrc() {
+  if (g_page != PG_FACE) return;
+  const bool mouth = GetSel(ID_FACE_SRC) == 1;
+  for (HWND h : g_faceEyeCtl) ShowWindow(h, mouth ? SW_HIDE : SW_SHOW);
+  for (HWND h : g_faceMouthCtl) ShowWindow(h, mouth ? SW_SHOW : SW_HIDE);
+  if (mouth) g_pvOn[1] = false; else g_pvOn[2] = false;
+  RedrawWindow(g_wnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+}
 
 // Étalonnage des yeux sur l'écran (fenêtre plein écran)
 struct CalState {
@@ -1375,8 +1413,8 @@ DWORD g_pvLastReq = 0;
 int WantedSource() {
   if (g_cal.active) return 2;
   if (g_page == PG_CAM && g_pvOn[0]) return 1;
-  if (g_page == PG_EYES && g_pvOn[1]) return 2;
-  if (g_page == PG_MOUTH && g_pvOn[2]) return 3;
+  if (g_page == PG_FACE && g_pvOn[1]) return 2;   // un seul aperçu à la fois dans la carte (FaceApplySrc éteint l'autre)
+  if (g_page == PG_FACE && g_pvOn[2]) return 3;
   if (g_page == PG_SENSORS && GetSel(ID_PORT) > 0) return 4;   // graphique de l'IMU : automatique dans la page Capteurs
   if (g_page == PG_TRACK && g_procs.full) return 5;            // vue du suivi : automatique, seulement quand le suivi tourne
   if (g_page == PG_CALIB && g_procs.full && (g_cp.step == calview::kCapture || g_cp.step == calview::kVerify)) return 1;   // calibration : caméra seulement pendant la capture / la règle
@@ -1608,9 +1646,9 @@ void StartEyeCal() {
   if (g_cal.active) return;
   int fov = 60;
   if (!ReadInt(ID_EYE_FOV, 10, 150, L"Champ de vision de l'écran", L"Screen field of view", &fov)) return;
-  if (GetSel(ID_EYEL) <= 0 && GetSel(ID_EYER) <= 0) {
-    MessageBoxW(g_wnd, Tr(L"Coche « Activer », choisis au moins une caméra d'œil, puis clique sur Enregistrer.",
-                          L"Tick “Enable”, pick at least one eye camera, then click Save."),
+  if (GetSel(ID_EYEUSE) <= 0 || GetSel(ID_EYEL) <= 0 || (GetSel(ID_EYEUSE) == 2 && GetSel(ID_EYER) <= 0)) {
+    MessageBoxW(g_wnd, Tr(L"Choisis l'usage des caméras d'yeux (une ou deux caméras) puis la ou les caméras elles-mêmes.",
+                          L"Pick how the eye cameras are used (one or two cameras), then the camera(s) themselves."),
                 Tr(L"Étalonnage des yeux", L"Eye calibration"), MB_OK | MB_ICONINFORMATION);
     return;
   }
@@ -1632,17 +1670,19 @@ void StartEyeCal() {
   SetFocus(g_cal.wnd);
 }
 
-// Étalonnage de la bouche : une expression à la fois ; la sonde mesure 1,5 s après 1 s de préparation.
-void MouthCal(const char* phase) {
+// Suivi du visage appris (page Face tracking) : séance guidée de ~2 min 40 (la sonde dit les consignes à voix haute et fait un bip), ou refaire seulement le visage neutre.
+// cmd : "FACE_SESSION 1", "FNEUTRAL" ou "FACE_CLEAR" (commandes UDP 9887).
+void FaceCmd(const char* cmd, bool showMouth) {
   if (GetSel(ID_MOUTHCAM) <= 0) {
-    MessageBoxW(g_wnd, Tr(L"Coche « Activer », choisis la caméra de la bouche, puis clique sur Enregistrer.",
-                          L"Tick “Enable”, pick the mouth camera, then click Save."),
-                Tr(L"Étalonnage de la bouche", L"Mouth calibration"), MB_OK | MB_ICONINFORMATION);
+    MessageBoxW(g_wnd, Tr(L"Choisis d'abord la caméra de la bouche (carte « Caméras »).",
+                          L"First pick the mouth camera (“Cameras” card)."),
+                Tr(L"Suivi du visage", L"Face tracking"), MB_OK | MB_ICONINFORMATION);
     return;
   }
-  g_pvOn[2] = true;
+  if (showMouth) g_pvOn[2] = true;
+  ApplyLiveConfig();
   const DWORD delay = EnsureProbe();
-  QueueUdp(9887, std::string("MCAL ") + phase + "\n", delay + 300);
+  QueueUdp(9887, std::string(cmd) + "\n", delay + 300);
   OnFastTick();
 }
 
@@ -2251,9 +2291,9 @@ void UpdateState() {
   SetTextIfChanged(H(ID_IMUSTAT), imu);
   SetTextIfChanged(H(ID_MOUNTMSG), g_lastMount.empty() ? std::wstring(Tr(L"Clique sur « Calibrer le montage » : les consignes et le résultat s'affichent ici.", L"Click “Calibrate the mounting”: the prompts and the result appear here."))
                                                       : LogToW(g_lastMount));
-  SetTextIfChanged(H(ID_EYESTAT), g_lastEye.empty() ? std::wstring(Tr(L"Aperçu et étalonnage des yeux : aucune mesure pour l'instant.", L"Eye preview and calibration: nothing measured yet."))
+  SetTextIfChanged(H(ID_EYESTAT), g_lastEye.empty() ? std::wstring(Tr(L"Yeux : aucune mesure pour l'instant.", L"Eyes: nothing measured yet."))
                                                     : LogToW(g_lastEye));
-  SetTextIfChanged(H(ID_MOUTHSTAT), g_lastMouth.empty() ? std::wstring(Tr(L"Aperçu et étalonnage de la bouche : aucune mesure pour l'instant.", L"Mouth preview and calibration: nothing measured yet."))
+  SetTextIfChanged(H(ID_MOUTHSTAT), g_lastMouth.empty() ? std::wstring(Tr(L"Bouche : aucune mesure pour l'instant. Lance la séance d'apprentissage (≈ 2 min 40) pour un suivi complet du visage.", L"Mouth: nothing measured yet. Run the learning session (≈ 2 min 40) for full face tracking."))
                                                         : LogToW(g_lastMouth));
   SetTextIfChanged(H(ID_PV_CAM), g_pvOn[0] ? Tr(L"Arrêter l'aperçu", L"Stop the preview") : Tr(L"Voir l'aperçu", L"Show the preview"));
   SetTextIfChanged(H(ID_PV_EYE), g_pvOn[1] ? Tr(L"Arrêter l'aperçu", L"Stop the preview") : Tr(L"Voir l'aperçu", L"Show the preview"));
@@ -2286,6 +2326,8 @@ void ApplyLanguage() {
   FillTrackModes(ID_TRACKMODE);
   FillBackends(ID_EYEBACK);
   FillBackends(ID_MOUTHBACK);
+  FillEyeUse(ID_EYEUSE);
+  FillFaceSrc(ID_FACE_SRC);
   FillOrient(ID_EYELROT);
   FillOrient(ID_EYERROT);
   FillOrient(ID_MOUTHROT);
@@ -2590,78 +2632,61 @@ void CreateControls() {
   Check(L"Télécommande Bluetooth", L"Bluetooth remote", X + PAD, 176, CWd - 2 * PAD, ID_BLE);
   Check(L"Démarrer le suivi dès la première image", L"Start tracking on the first frame", X + PAD, 212, CWd - 2 * PAD, ID_AUTOTRACK);
 
-  // ---- page 3 : Yeux
-  g_buildPage = PG_EYES;
-  CardBox(L"Suivi des yeux (eye tracking)", L"Eye tracking", X, 62, CWd, 254);
-  Check(L"Activer avec 2 caméras d'œil", L"Enable with 2 eye cameras", X + PAD, 100, CWd - 2 * PAD, ID_EYE);
-  Label(L"Œil gauche", L"Left eye", X + PAD, 148, 160);
-  Combo(X + C0, 144, 226, ID_EYEL);
-  Combo(X + C0 + 234, 144, 150, ID_EYELROT);
+  // ---- page 3 : Face tracking (yeux + bouche + visage)
+  g_buildPage = PG_FACE;
+  CardBox(L"Caméras", L"Cameras", X, 62, CWd, 322);
+  Label(L"Yeux", L"Eyes", X + PAD, 104, 160);
+  Combo(X + C0, 100, 226, ID_EYEUSE);
+  Check(L"Échanger gauche / droite", L"Swap left / right", X + C0 + 234, 100, CR - 234, ID_EYESWAP);
+  Label(L"Œil gauche / les 2", L"Left / both eyes", X + PAD, 142, 170);
+  Combo(X + C0, 138, 226, ID_EYEL);
+  Combo(X + C0 + 234, 138, 150, ID_EYELROT);
   SendMessageW(H(ID_EYELROT), CB_SETDROPPEDWIDTH, S(200), 0);
-  Button(L"Actualiser", L"Refresh", X + C0 + CR - 80, 143, 80, 28, ID_EYEL_REFRESH);
-  Label(L"Œil droit", L"Right eye", X + PAD, 186, 160);
-  Combo(X + C0, 182, 226, ID_EYER);
-  Combo(X + C0 + 234, 182, 150, ID_EYERROT);
+  Button(L"Actualiser", L"Refresh", X + C0 + CR - 80, 137, 80, 28, ID_EYEL_REFRESH);
+  Label(L"Œil droit", L"Right eye", X + PAD, 178, 160);
+  Combo(X + C0, 174, 226, ID_EYER);
+  Combo(X + C0 + 234, 174, 150, ID_EYERROT);
   SendMessageW(H(ID_EYERROT), CB_SETDROPPEDWIDTH, S(200), 0);
-  Button(L"Actualiser", L"Refresh", X + C0 + CR - 80, 181, 80, 28, ID_EYER_REFRESH);
-  Label(L"Mode", L"Mode", X + PAD, 224, 160);
-  Combo(X + C0, 220, CR, ID_EYEMODE);
+  Button(L"Actualiser", L"Refresh", X + C0 + CR - 80, 173, 80, 28, ID_EYER_REFRESH);
+  Label(L"Mode des yeux", L"Eye mode", X + PAD, 214, 160);
+  Combo(X + C0, 210, CR, ID_EYEMODE);
   SendMessageW(H(ID_EYEMODE), CB_SETDROPPEDWIDTH, S(CR + 100), 0);   // les entrées « ← meilleure résolution » sont longues
-  Label(L"Cadence", L"Rate", X + PAD, 262, 160);
-  Edit(X + C0, 258, 76, ID_EYEFPS, true);
-  Label(L"Pilote", L"Driver", X + C0 + 100, 262, 60);
-  Combo(X + C0 + 160, 258, CR - 160, ID_EYEBACK);
-
-  CardBox(L"Aperçu et étalonnage", L"Preview and calibration", X, 330, CWd, 356);
-  Mk(L"AR6Preview", nullptr, nullptr, 0, X + PVX, 376, PVW, 156, ID_PVW_EYE);
-  Button(L"Voir l'aperçu", L"Show the preview", X + COLX, 376, COLW, 34, ID_PV_EYE);
-  Button(L"Étalonner (9 points)", L"Calibrate (9 points)", X + COLX, 416, COLW, 34, ID_EYE_CAL);
-  Button(L"Recentrer le regard", L"Recenter the gaze", X + COLX, 456, COLW, 34, ID_EYE_RECENTER);
-  Button(L"Effacer l'étalonnage", L"Clear the calibration", X + COLX, 496, COLW, 34, ID_EYE_CLEAR);
-  Label(L"Champ de vision de l'écran (°)", L"Screen field of view (°)", X + PAD, 548, 230);
-  Edit(X + PAD + 236, 544, 60, ID_EYE_FOV, true);
-  Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + PAD, 578, CWd - 2 * PAD, 34, ID_EYESTAT);
-  Label(L"Étalonnage : regarde chaque point sans bouger la tête (Échap pour annuler). Champ de vision : sur un moniteur, 2 × atan(largeur ÷ (2 × distance)), "
-        L"par exemple 53° pour un écran de 60 cm vu à 60 cm. Pour un étalonnage plus fidèle, refais-le dans le casque (menu Yeux d'Unity).",
-        L"Calibration: look at each dot without moving your head (Esc to cancel). Field of view: on a monitor, 2 × atan(width ÷ (2 × distance)), "
-        L"e.g. 53° for a 60 cm screen seen from 60 cm. For a more faithful calibration, redo it in the headset (Unity Eyes menu).",
-        X + PAD, 616, CWd - 2 * PAD, 60);
-
-  // ---- page 4 : Bouche
-  g_buildPage = PG_MOUTH;
-  CardBox(L"Suivi de la bouche (mouth tracking)", L"Mouth tracking", X, 62, CWd, 208);
-  Check(L"Activer avec une caméra de bouche", L"Enable with a mouth camera", X + PAD, 100, CWd - 2 * PAD, ID_MOUTH);
-  Label(L"Caméra", L"Camera", X + PAD, 148, 160);
-  Combo(X + C0, 144, 226, ID_MOUTHCAM);
-  Combo(X + C0 + 234, 144, 150, ID_MOUTHROT);
+  Label(L"Bouche (caméra)", L"Mouth (camera)", X + PAD, 252, 160);
+  Combo(X + C0, 248, 226, ID_MOUTHCAM);
+  Combo(X + C0 + 234, 248, 150, ID_MOUTHROT);
   SendMessageW(H(ID_MOUTHROT), CB_SETDROPPEDWIDTH, S(200), 0);
-  Button(L"Actualiser", L"Refresh", X + C0 + CR - 80, 143, 80, 28, ID_MOUTH_REFRESH);
-  Label(L"Mode", L"Mode", X + PAD, 186, 160);
-  Combo(X + C0, 182, CR, ID_MOUTHMODE);
+  Button(L"Actualiser", L"Refresh", X + C0 + CR - 80, 247, 80, 28, ID_MOUTH_REFRESH);
+  Label(L"Mode de la bouche", L"Mouth mode", X + PAD, 290, 160);
+  Combo(X + C0, 286, CR, ID_MOUTHMODE);
   SendMessageW(H(ID_MOUTHMODE), CB_SETDROPPEDWIDTH, S(CR + 100), 0);
-  Label(L"Cadence", L"Rate", X + PAD, 224, 160);
-  Edit(X + C0, 220, 76, ID_MOUTHFPS, true);
-  Label(L"Pilote", L"Driver", X + C0 + 100, 224, 60);
-  Combo(X + C0 + 160, 220, CR - 160, ID_MOUTHBACK);
+  Label(L"Cadence yeux / bouche", L"Eye / mouth rate", X + PAD, 328, 170);
+  Edit(X + C0, 324, 60, ID_EYEFPS, true);
+  Edit(X + C0 + 70, 324, 60, ID_MOUTHFPS, true);
+  Label(L"Pilote", L"Driver", X + C0 + 150, 328, 56);
+  Combo(X + C0 + 210, 324, 130, ID_EYEBACK);
+  Combo(X + C0 + 346, 324, 126, ID_MOUTHBACK);
 
-  CardBox(L"Aperçu et étalonnage", L"Preview and calibration", X, 284, CWd, 392);
-  Mk(L"AR6Preview", nullptr, nullptr, 0, X + PVX, 330, PVW, 156, ID_PVW_MOUTH);
-  Button(L"Voir l'aperçu", L"Show the preview", X + COLX, 330, COLW, 34, ID_PV_MOUTH);
-  Button(L"1 · Bouche neutre", L"1 · Neutral mouth", X + COLX, 370, COLW, 34, ID_MC_NEUTRAL);
-  Button(L"2 · Grande ouverture", L"2 · Wide open", X + COLX, 410, COLW, 34, ID_MC_OPEN);
-  Button(L"3 · Sourire large", L"3 · Wide smile", X + COLX, 450, COLW, 34, ID_MC_WIDE);
-  Button(L"4 · Bouche serrée", L"4 · Pursed lips", X + COLX, 490, COLW, 34, ID_MC_NARROW);
-  Button(L"Effacer l'étalonnage", L"Clear the calibration", X + COLX, 530, COLW, 34, ID_MC_CLEAR);
-  Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + PAD, 496, PVW, 44, ID_MOUTHSTAT);
-  Label(L"Clique sur une étape, puis prends l'expression dans la seconde qui suit et garde-la 1,5 s. Les étapes 1 et 2 suffisent pour l'ouverture de la bouche ; "
-        L"3 et 4 règlent la largeur. La détection repère la cavité sombre de la bouche : une caméra proche, bien éclairée (ou infrarouge), cadrée sur la bouche. "
-        L"La zone analysée se règle dans ar6dof_mouth.txt. AVEC LE MODÈLE IA (fichier babble_model.onnx à côté de l'exe, 45 paramètres) : "
-        L"l'étape 1 = visage neutre, les étapes 2 à 4 = 8 s d'expressions libres (bouche grande ouverte, sourire, moue, langue, joues…).",
-        L"Click a step, then make the expression within a second and hold it for 1.5 s. Steps 1 and 2 are enough for mouth opening; "
-        L"3 and 4 tune the width. Detection finds the dark cavity of the mouth: use a close, well-lit (or infrared) camera framing the mouth. "
-        L"The analysed area is set in ar6dof_mouth.txt. WITH THE AI MODEL (babble_model.onnx next to the exe, 45 parameters): "
-        L"step 1 = neutral face, steps 2 to 4 = 8 s of free expressions (wide open, smile, pout, tongue, cheeks…).",
-        X + PAD, 546, CWd - 2 * PAD, 118);
+  CardBox(L"Aperçu et apprentissage", L"Preview and learning", X, 394, CWd, 296);
+  Label(L"Afficher", L"Show", X + PAD, 436, 80);
+  Combo(X + PAD + 84, 432, 200, ID_FACE_SRC);
+  Mk(L"AR6Preview", nullptr, nullptr, 0, X + PVX, 470, PVW, 156, ID_PVW_EYE);
+  g_faceEyeCtl.push_back(H(ID_PVW_EYE));
+  g_faceEyeCtl.push_back(Button(L"Voir l'aperçu", L"Show the preview", X + COLX, 470, COLW, 34, ID_PV_EYE));
+  g_faceEyeCtl.push_back(Button(L"Étalonner (9 points)", L"Calibrate (9 points)", X + COLX, 510, COLW, 34, ID_EYE_CAL));
+  g_faceEyeCtl.push_back(Button(L"Recentrer le regard", L"Recenter the gaze", X + COLX, 550, COLW, 34, ID_EYE_RECENTER));
+  g_faceEyeCtl.push_back(Button(L"Effacer l'étalonnage", L"Clear the calibration", X + COLX, 590, COLW, 34, ID_EYE_CLEAR));
+  g_faceEyeCtl.push_back(Label(L"Champ de vision de l'écran (°)", L"Screen field of view (°)", X + PAD, 640, 230));
+  Edit(X + PAD + 236, 636, 60, ID_EYE_FOV, true);
+  g_faceEyeCtl.push_back(H(ID_EYE_FOV));
+  g_faceEyeCtl.push_back(Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + PAD + 310, 632, CWd - 2 * PAD - 310, 52, ID_EYESTAT));
+
+  Mk(L"AR6Preview", nullptr, nullptr, 0, X + PVX, 470, PVW, 156, ID_PVW_MOUTH);
+  g_faceMouthCtl.push_back(H(ID_PVW_MOUTH));
+  g_faceMouthCtl.push_back(Button(L"Voir l'aperçu", L"Show the preview", X + COLX, 470, COLW, 34, ID_PV_MOUTH));
+  g_faceMouthCtl.push_back(Button(L"Séance d'apprentissage (≈ 2 min 40)", L"Learning session (≈ 2 min 40)", X + COLX, 510, COLW, 34, ID_MC_SESSION));
+  g_faceMouthCtl.push_back(Button(L"Refaire le visage neutre", L"Redo the neutral face", X + COLX, 550, COLW, 34, ID_MC_NEUTRAL));
+  g_faceMouthCtl.push_back(Button(L"Effacer l'apprentissage", L"Clear the learning", X + COLX, 590, COLW, 34, ID_MC_CLEAR));
+  g_faceMouthCtl.push_back(Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + PAD, 632, CWd - 2 * PAD, 52, ID_MOUTHSTAT));
 
   // ---- page 5 : Suivi
   g_buildPage = PG_TRACK;
@@ -2714,8 +2739,8 @@ void CreateControls() {
 void OnPageChanged() {
   CalBackground();               // une calibration laissée ouverte sur une autre page est annulée : le suivi reprend
   if (g_page == PG_CALIB) CalPoll(true);
-  if (g_page == PG_EYES && g_eyeMode.stale) RebuildEyeModes();        // avant OnFastTick : un aperçu démarré occuperait les caméras
-  if (g_page == PG_MOUTH && g_mouthMode.stale) RebuildMouthModes();
+  if (g_page == PG_FACE && g_eyeMode.stale) RebuildEyeModes();        // avant OnFastTick : un aperçu démarré occuperait les caméras
+  if (g_page == PG_FACE && g_mouthMode.stale) RebuildMouthModes();
   OnFastTick();
   if (g_page == PG_SENSORS && GetSel(ID_PORT) > 0) EnsureProbe();   // lecture de l'IMU en direct dans la page Capteurs
   UpdateState();
@@ -2790,7 +2815,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
           if (code == CBN_SELCHANGE && !g_loading) { g_eyeMode.stale = true; RebuildEyeModes(); ApplyLiveConfig(); }
           break;
         case ID_MOUTHCAM:
-          if (code == CBN_SELCHANGE && !g_loading) { g_mouthMode.stale = true; RebuildMouthModes(); ApplyLiveConfig(); }
+          if (code == CBN_SELCHANGE && !g_loading) { UpdateMouthEnable(); g_mouthMode.stale = true; RebuildMouthModes(); ApplyLiveConfig(); }
           break;
         case ID_EYEMODE:
           if (code == CBN_SELCHANGE) { OnModeSlotChanged(g_eyeMode, ID_EYEMODE); ApplyLiveConfig(); }
@@ -2808,11 +2833,14 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case ID_W: case ID_H: case ID_FPS:
           if (code == EN_CHANGE) OnSizeEdited();
           break;
-        case ID_EYE:
-          if (code == BN_CLICKED) UpdateEyeEnable();
+        case ID_EYEUSE:
+          if (code == CBN_SELCHANGE && !g_loading) { UpdateEyeEnable(); g_eyeMode.stale = true; RebuildEyeModes(); ApplyLiveConfig(); }
           break;
-        case ID_MOUTH:
-          if (code == BN_CLICKED) UpdateMouthEnable();
+        case ID_EYESWAP:
+          if (code == BN_CLICKED) ApplyLiveConfig();
+          break;
+        case ID_FACE_SRC:
+          if (code == CBN_SELCHANGE) FaceApplySrc();
           break;
         case ID_PV_CAM: TogglePreview(0); UpdateState(); break;
         case ID_PV_EYE: TogglePreview(1); UpdateState(); break;
@@ -2820,11 +2848,9 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case ID_EYE_CAL: StartEyeCal(); break;
         case ID_EYE_RECENTER: QueueUdp(9884, "RECENTER\n", EnsureProbe()); break;
         case ID_EYE_CLEAR: QueueUdp(9884, "CAL_CLEAR\n", EnsureProbe()); break;
-        case ID_MC_NEUTRAL: MouthCal("neutral"); break;
-        case ID_MC_OPEN: MouthCal("open"); break;
-        case ID_MC_WIDE: MouthCal("wide"); break;
-        case ID_MC_NARROW: MouthCal("narrow"); break;
-        case ID_MC_CLEAR: QueueUdp(9887, "MCAL_CLEAR\n", EnsureProbe()); break;
+        case ID_MC_SESSION: FaceCmd("FACE_SESSION 1", true); break;
+        case ID_MC_NEUTRAL: FaceCmd("FNEUTRAL", true); break;
+        case ID_MC_CLEAR: QueueUdp(9887, "FACE_CLEAR\n", EnsureProbe()); break;
         case ID_PORT_REFRESH:
           ScanPorts();
           g_loading = true;
@@ -3071,6 +3097,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
   FillTrackModes(ID_TRACKMODE);
   FillBackends(ID_EYEBACK);
   FillBackends(ID_MOUTHBACK);
+  FillEyeUse(ID_EYEUSE);
+  FillFaceSrc(ID_FACE_SRC);
   FillOrient(ID_EYELROT);
   FillOrient(ID_EYERROT);
   FillOrient(ID_MOUTHROT);

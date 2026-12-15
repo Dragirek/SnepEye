@@ -195,4 +195,33 @@ inline void Encode2(uint8_t flags, uint16_t seq, uint32_t micros, const float* s
   std::memcpy(out + 16, shapes, kShapes * 4);
 }
 
+// ---------------------------------------------------------------- parametres supplementaires du suivi du visage (nez, narines, dents, levres, joues)
+// Paquet 3 (16 + 9 x 4 = 52 octets, petit-boutiste) : meme port 9886, meme entete que le paquet 2 (octet 4 = 3) puis kExtras floats dans l'ordre de ExtraName().
+// Envoye a la suite du paquet 2 quand le modele de visage est actif ; un Unity qui ne le connait pas l'ignore (longueur differente).
+constexpr int kExtras = 9;
+constexpr int kAll = kShapes + kExtras;    // 45 parametres + extras : ordre des cibles de la seance d'apprentissage
+inline const char* ExtraName(int i) {
+  static const char* n[kExtras] = {"nostrilFlareLeft", "nostrilFlareRight", "noseWrinkle", "teethUpper", "teethLower", "lipBiteLower", "lipBiteUpper",
+                                   "cheekRaiseLeft", "cheekRaiseRight"};
+  return (i >= 0 && i < kExtras) ? n[i] : "";
+}
+inline const char* AllName(int i) { return i < kShapes ? ShapeName(i) : ExtraName(i - kShapes); }
+inline int FindShape(const std::string& name) {
+  for (int i = 0; i < kAll; i++) if (name == AllName(i)) return i;
+  return -1;
+}
+constexpr int kPacket3Size = 16 + kExtras * 4;
+inline void Encode3(uint8_t flags, uint16_t seq, uint32_t micros, const float* extras, uint8_t* out) {
+  uint32_t magic = kMagic2;
+  std::memcpy(out, &magic, 4);
+  out[4] = 3;
+  out[5] = flags;
+  std::memcpy(out + 6, &seq, 2);
+  std::memcpy(out + 8, &micros, 4);
+  uint16_t count = kExtras, pad = 0;
+  std::memcpy(out + 12, &count, 2);
+  std::memcpy(out + 14, &pad, 2);
+  std::memcpy(out + 16, extras, kExtras * 4);
+}
+
 }  // namespace mouth

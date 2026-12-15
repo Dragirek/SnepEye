@@ -759,6 +759,9 @@ static int RunServices() {
   if (eL >= ncam) eL = -1;
   if (eR >= ncam) eR = -1;
   if (mc >= ncam) mc = -1;
+  const int eyeUse = SavedInt("eyeuse", 2, 0, 2);   // 0 = yeux desactives, 1 = une camera pour les deux yeux (image coupee en deux), 2 = une camera par oeil
+  if (eyeUse == 0) eL = eR = -1;
+  else if (eyeUse == 1) eR = -1;
   if ((eL >= 0 && (eL == ci || eL == ciR)) || (eR >= 0 && (eR == ci || eR == ciR)) || (eL >= 0 && eL == eR)) {
     std::cout << "[yeux] une meme camera est utilisee deux fois : eye tracking ignore (passthrough gauche = " << ci << ", passthrough droite = " << ciR
               << ", oeil gauche = " << eL << ", oeil droit = " << eR << " ; -1 = aucune)\n";
@@ -768,7 +771,7 @@ static int RunServices() {
   if (eL >= 0 || eR >= 0) {
     ar6eye::Options eo;
     eo.camL = eL; eo.camR = eR; eo.fps = SavedInt("eyefps", 90, 10, 240); eo.backend = SavedInt("eyebackend", 0, 0, 1);
-    eo.reqW = SavedInt("eyew", 0, 0, 8192); eo.reqH = SavedInt("eyeh", 0, 0, 8192); eo.reqFps = SavedInt("eyecamfps", 0, 0, 1000); eo.reqFourcc = SavedStr("eyefourcc", "auto"); eo.rotL = SavedInt("eyerotL", 0, 0, 5); eo.rotR = SavedInt("eyerotR", 0, 0, 5);
+    eo.reqW = SavedInt("eyew", 0, 0, 8192); eo.reqH = SavedInt("eyeh", 0, 0, 8192); eo.reqFps = SavedInt("eyecamfps", 0, 0, 1000); eo.reqFourcc = SavedStr("eyefourcc", "auto"); eo.rotL = SavedInt("eyerotL", 0, 0, 5); eo.rotR = SavedInt("eyerotR", 0, 0, 5); eo.single = SavedInt("eyeuse", 2, 0, 2) == 1; eo.swap = SavedInt("eyeswap", 0, 0, 1) != 0;
     eo.startEnabled = false; eo.dataDir = ExeDir();
     ar6eye::Start(eo, [](const std::string& m) { std::cout << m << std::endl; });
   }
@@ -911,12 +914,14 @@ int main(int argc, char** argv) {
   int shareFrames = AskInt("share", "Partager l'image de la camera avec Unity pour le passthrough (1 = oui, 0 = non)", 1, 0, 1);
   int autoTrack = AskInt("autotrack", "Demarrer le tracking automatiquement (1 = oui, 0 = non)", 1, 0, 1);
   // Eye tracking (2 cameras infrarouges d'oeil). Reponse 0 = rien n'est cree : ni camera, ni thread, ni socket.
-  int eyeOn = AskInt("eye", "Eye tracking avec 2 cameras d'oeil (1 = oui, 0 = non : aucune charge)", 0, 0, 1);
+  int eyeOn = AskInt("eye", "Eye tracking avec 1 ou 2 cameras d'oeil (1 = oui, 0 = non : aucune charge ; 1 ou 2 cameras : cle eyeuse)", 0, 0, 1);
   int eyeCamL = -1, eyeCamR = -1, eyeFps = 90, eyeBackend = 0;
   if (eyeOn) {
     std::cout << "  (les numeros ci-dessus sont ceux des cameras ; -1 = pas de camera pour cet oeil)\n";
     eyeCamL = AskInt("eyecamL", "  Numero de la camera de l'oeil GAUCHE", 1, -1, (int)cams.size() - 1);
     eyeCamR = AskInt("eyecamR", "  Numero de la camera de l'oeil DROIT", 2, -1, (int)cams.size() - 1);
+    if (SavedInt("eyeuse", 2, 0, 2) == 1) eyeCamR = -1;   // une seule camera pour les deux yeux (page Face tracking) : la camera de l'oeil droit n'existe pas
+    if (SavedInt("eyeuse", 2, 0, 2) == 0) eyeOn = 0;
     eyeFps = AskInt("eyefps", "  Cadence de traitement par oeil (fps ; 60 = tres leger, 120 = maximum)", 90, 10, 240);
     eyeBackend = AskInt("eyebackend", "  Backend des cameras d'oeil (0 = MSMF : meme numerotation que la liste ci-dessus, 1 = DSHOW)", 0, 0, 1);
     if ((eyeCamL >= 0 && eyeCamL == ci) || (eyeCamR >= 0 && eyeCamR == ci) || (eyeCamL >= 0 && eyeCamL == eyeCamR)) {
@@ -1008,8 +1013,8 @@ int main(int argc, char** argv) {
     if (!noBle) ar6hub::Start([](const std::string& m) { std::cout << m << std::endl; });   // appareils Bluetooth des menus Unity
     if (eyeOn) {
       ar6eye::Options eo;
-      eo.camL = eyeCamL; eo.camR = eyeCamR; eo.fps = eyeFps; eo.backend = eyeBackend; eo.dataDir = ExeDir();
-      eo.reqW = SavedInt("eyew", 0, 0, 8192); eo.reqH = SavedInt("eyeh", 0, 0, 8192); eo.reqFps = SavedInt("eyecamfps", 0, 0, 1000); eo.reqFourcc = SavedStr("eyefourcc", "auto"); eo.rotL = SavedInt("eyerotL", 0, 0, 5); eo.rotR = SavedInt("eyerotR", 0, 0, 5);
+      eo.camL = eyeCamL; eo.camR = SavedInt("eyeuse", 2, 0, 2) == 1 ? -1 : eyeCamR; eo.fps = eyeFps; eo.backend = eyeBackend; eo.dataDir = ExeDir();
+      eo.reqW = SavedInt("eyew", 0, 0, 8192); eo.reqH = SavedInt("eyeh", 0, 0, 8192); eo.reqFps = SavedInt("eyecamfps", 0, 0, 1000); eo.reqFourcc = SavedStr("eyefourcc", "auto"); eo.rotL = SavedInt("eyerotL", 0, 0, 5); eo.rotR = SavedInt("eyerotR", 0, 0, 5); eo.single = SavedInt("eyeuse", 2, 0, 2) == 1; eo.swap = SavedInt("eyeswap", 0, 0, 1) != 0;
       ar6eye::Start(eo, [](const std::string& m) { std::cout << m << std::endl; });
     }
     if (mouthOn) {

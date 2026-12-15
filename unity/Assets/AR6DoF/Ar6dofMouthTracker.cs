@@ -31,6 +31,7 @@ namespace AR6DoF
         public bool see;             // cavité de la bouche vue
         public bool hasNeutral, hasOpen, hasWide, hasNarrow, calibrated;
         public bool ml, mlBase, mlRange;   // modèle IA : fichier trouvé, étalonnage « neutre » fait, étalonnage « expressions » fait
+        public bool faceModel, faceSession;   // suivi du visage appris : modèle prêt, séance guidée en cours
         public double time;          // dernière réception (Ar6dofClock.Now())
     }
 
@@ -56,6 +57,9 @@ namespace AR6DoF
         bool haveData;
         readonly float[] shapes = new float[Ar6dofMouthShapes.Count];   // derniers paramètres du modèle IA (protégés par lockObj)
         bool haveShapes;
+        readonly float[] extras = new float[Ar6dofMouthShapes.ExtraCount];   // paramètres supplémentaires du suivi du visage (protégés par lockObj)
+        double lastExtrasTime;
+        bool faceModelOn, faceSessionOn;
         double lastDataTime;
         float startTime, lastPoke = -10f;
         int parkSent;
@@ -76,7 +80,28 @@ namespace AR6DoF
             }
         }
 
-        public Ar6dofMouthStatus Status { get { lock (lockObj) return status; } }
+        public Ar6dofMouthStatus Status { get { lock (lockObj) { var s = status; s.faceModel = faceModelOn; s.faceSession = faceSessionOn; return s; } } }
+
+        /// <summary>
+        /// Copie les paramètres supplémentaires (Ar6dofMouthShapes.ExtraNames : narines, nez froncé, dents, lèvre mordue, joues levées) dans dst (9 floats).
+        /// Renvoie faux (et met tout à zéro) tant que le suivi du visage appris n'envoie rien.
+        /// </summary>
+        public bool GetExtras(float[] dst)
+        {
+            lock (lockObj)
+            {
+                if (lastExtrasTime > 0 && Ar6dofClock.Now() - lastExtrasTime < 0.5) { System.Array.Copy(extras, dst, Ar6dofMouthShapes.ExtraCount); return true; }
+            }
+            for (int i = 0; i < Ar6dofMouthShapes.ExtraCount && i < dst.Length; i++) dst[i] = 0f;
+            return false;
+        }
+
+        /// <summary>Séance guidée d'apprentissage du visage (environ 2 min 40, consignes dites à voix haute par ar6dof_probe).</summary>
+        public void StartFaceSession() { SetEnabled(true); Send("FACE_SESSION 1"); }
+        public void CancelFaceSession() { Send("FACE_SESSION 0"); }
+        /// <summary>Refait seulement l'image du visage neutre (casque reposé), sans refaire la séance.</summary>
+        public void FaceNeutral() { SetEnabled(true); Send("FNEUTRAL"); }
+        public void ClearFaceModel() { Send("FACE_CLEAR"); }
         /// <summary>Des mesures arrivent (ar6dof_probe tourne avec le mouth tracking et la caméra est ouverte).</summary>
         public bool Receiving { get { lock (lockObj) return haveData && Ar6dofClock.Now() - lastDataTime < 0.5; } }
         public bool EngineOnline { get { lock (lockObj) return status.time > 0 && Ar6dofClock.Now() - status.time < 3.0; } }
@@ -183,6 +208,17 @@ namespace AR6DoF
                 try { d = udp.Receive(ref any); }
                 catch (SocketException) { if (!running) break; continue; }
                 catch (ObjectDisposedException) { break; }
+                if (d.Length == 16 + 4 * Ar6dofMouthShapes.ExtraCount && BitConverter.ToUInt32(d, 0) == 0x3248544Du && d[4] == 3 && BitConverter.ToUInt16(d, 12) == Ar6dofMouthShapes.ExtraCount)
+                {
+                    // paquet des paramètres supplémentaires (suivi du visage appris)
+                    lock (lockObj)
+                    {
+                        Buffer.BlockCopy(d, 16, extras, 0, 4 * Ar6dofMouthShapes.ExtraCount);
+                        for (int i = 0; i < Ar6dofMouthShapes.ExtraCount; i++) extras[i] = Mathf.Clamp01(extras[i]);
+                        lastExtrasTime = Ar6dofClock.Now();
+                    }
+                    continue;
+                }
                 if (d.Length == 16 + 4 * Ar6dofMouthShapes.Count && BitConverter.ToUInt32(d, 0) == 0x3248544Du && d[4] == 2 && BitConverter.ToUInt16(d, 12) == Ar6dofMouthShapes.Count)
                 {
                     // paquet du modèle IA : 45 paramètres
@@ -237,6 +273,11 @@ namespace AR6DoF
                 catch (ObjectDisposedException) { break; }
                 string s = Encoding.ASCII.GetString(d).Trim();
                 if (s.StartsWith("STATUS ", StringComparison.Ordinal)) ParseStatus(s);
+                else if (s.StartsWith("FSTATUS ", StringComparison.Ordinal))
+                {
+                    bool fm = s.IndexOf("face=1", StringComparison.Ordinal) >= 0, fs = s.IndexOf("session=1", StringComparison.Ordinal) >= 0;
+                    lock (lockObj) { faceModelOn = fm; faceSessionOn = fs; }
+                }
             }
         }
 

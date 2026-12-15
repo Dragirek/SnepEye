@@ -52,6 +52,14 @@ int main() {
     float f4; std::memcpy(&f4, pk + 16 + 4 * 4, 4);
     CHECK(mg == kMagic2 && pk[4] == 2 && pk[5] == 3 && std::fabs(f4 - out[4]) < 1e-7f);
     CHECK(std::string(ShapeName(4)) == "jawOpen" && std::string(ShapeName(44)) == "tongueTwistRight");
+    float ex[kExtras];
+    for (int i = 0; i < kExtras; i++) ex[i] = 0.1f * (float)i;
+    uint8_t p3[kPacket3Size];
+    Encode3(1, 9, 77u, ex, p3);
+    uint16_t cnt; std::memcpy(&cnt, p3 + 12, 2);
+    float e8; std::memcpy(&e8, p3 + 16 + 4 * 8, 4);
+    CHECK(kPacket3Size == 52 && p3[4] == 3 && cnt == 9 && std::fabs(e8 - 0.8f) < 1e-6f);
+    CHECK(kAll == 54 && std::string(AllName(45)) == "nostrilFlareLeft" && FindShape("teethLower") == 49 && FindShape("jawOpen") == 4);
   }
   if (!fails) std::printf("mouth_math_test : OK\n");
   return fails;
