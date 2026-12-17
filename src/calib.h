@@ -28,6 +28,7 @@ struct StereoCalib {
   double rmsL = -1, rmsR = -1, rmsStereo = -1, epiPx = -1;   // erreurs de reprojection (px) et écart vertical gauche/droite après rectification
   double squareMm = 0;              // taille d'un carreau de la mire utilisée (mm)
   double scaleCorr = 1.0;           // correction d'échelle appliquée à T après la vérification à la règle
+  int roll = 0;                     // 1 = exprimée pour des images tournées de 180° (réglage camroll : module monté à l'envers), 0 = images telles que le module les envoie
 };
 
 struct Rectifier {
@@ -66,6 +67,36 @@ inline bool ReadCamYaml(const std::string& path, cv::Size& size, cv::Mat& K,
     return false;
   }
   return true;
+}
+
+// Module stéréo monté à l'envers (tourné de 180° autour de son axe) : la sonde tourne l'image entière de 180° (le haut est de nouveau en haut) ; la moitié
+// gauche de l'image tournée vient alors du capteur DROIT, et inversement. La calibration d'un module ne dépend pas de son montage, mais ses fichiers
+// décrivent « gauche = capteur A, droite = capteur B » avec des images à l'endroit : cette fonction les ré-exprime pour l'image tournée (et revient en arrière
+// si on la rappelle : c'est une involution ; `roll` bascule 0 <-> 1).
+//   point (x, y) -> (W-1-x, H-1-y) : cx, cy se retournent ; distorsion : les termes tangentiels (p1, p2) et prismatiques (s1..s4) changent de signe ;
+//   repères caméra tournés de Rz(180°) = diag(-1,-1,1) : R' = Rz R^T Rz, T' = -Rz R^T T ; gauche et droite échangées.
+inline void RollCalib180(StereoCalib& c) {
+  auto flipK = [&](const cv::Mat& K) {
+    cv::Mat k = K.clone();
+    k.at<double>(0, 2) = (c.size.width - 1) - K.at<double>(0, 2);
+    k.at<double>(1, 2) = (c.size.height - 1) - K.at<double>(1, 2);
+    return k;
+  };
+  auto flipD = [](const cv::Mat& D) {
+    cv::Mat d = D.clone();
+    for (int i : {2, 3, 8, 9, 10, 11})
+      if (i < d.cols) d.at<double>(0, i) = -d.at<double>(0, i);
+    return d;
+  };
+  cv::Mat Rz = cv::Mat::eye(3, 3, CV_64F);
+  Rz.at<double>(0, 0) = -1;
+  Rz.at<double>(1, 1) = -1;
+  cv::Mat K1 = flipK(c.K2), K2 = flipK(c.K1);   // gauche <-> droite
+  cv::Mat D1 = flipD(c.D2), D2 = flipD(c.D1);
+  cv::Mat Rn = Rz * c.R.t() * Rz;
+  cv::Mat Tn = -(Rz * (c.R.t() * c.T));
+  c.K1 = K1; c.K2 = K2; c.D1 = D1; c.D2 = D2; c.R = Rn; c.T = Tn;
+  c.roll = c.roll ? 0 : 1;
 }
 
 inline bool LoadRtabmapStereo(const std::string& dir, StereoCalib& out, std::string& err) {
@@ -122,7 +153,7 @@ inline bool SaveNativeCalib(const StereoCalib& c, const std::string& path, std::
       fs << "source" << c.source << "model" << c.model << "created" << c.created;
       fs << "fps" << c.fps << "views" << c.views;
       fs << "rms_left" << c.rmsL << "rms_right" << c.rmsR << "rms_stereo" << c.rmsStereo << "epipolar_px" << c.epiPx;
-      fs << "square_mm" << c.squareMm << "scale_correction" << c.scaleCorr;
+      fs << "square_mm" << c.squareMm << "scale_correction" << c.scaleCorr << "roll180" << c.roll;
       fs << "baseline_mm" << cv::norm(c.T) * 1000.0;
     }
     std::error_code ec;
@@ -162,6 +193,7 @@ inline bool LoadNativeCalib(const std::string& path, StereoCalib& out, std::stri
     c.squareMm = (double)fs["square_mm"];
     double sc = (double)fs["scale_correction"];
     c.scaleCorr = sc > 0 ? sc : 1.0;
+    c.roll = (int)fs["roll180"] != 0 ? 1 : 0;   // absent (anciens fichiers) : 0
     c.files = std::filesystem::path(path).filename().string();
     out = c;
     return true;

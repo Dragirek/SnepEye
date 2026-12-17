@@ -386,7 +386,9 @@ struct Mailbox {
 static std::atomic<double> g_camFps{0.0}, g_shareMs{0.0}, g_decodeMs{0.0};
 
 // 'grab' lit la prochaine image (OpenCV, ou le lecteur Media Foundation direct) ; elle bloque jusqu'à l'arrivée d'une image.
-static void CaptureThread(std::function<bool(cv::Mat&)> grab, Mailbox* mb, FrameShare* share, bool shareOn) {
+// roll180 : module stéréo monté à l'envers (clé camroll) : l'image ENTIERE est tournée de 180° ici, avant le partage vers Unity et le suivi. Le haut est de nouveau en haut ;
+// la moitié gauche vient du capteur droit (la calibration est ré-exprimée en conséquence : RollCalib180). Sans ce réglage : aucun coût.
+static void CaptureThread(std::function<bool(cv::Mat&)> grab, Mailbox* mb, FrameShare* share, bool shareOn, bool roll180) {
   SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);   // la lecture de la caméra ne doit jamais attendre le reste
   bool shareFailed = false;
   int fails = 0;
@@ -405,6 +407,7 @@ static void CaptureThread(std::function<bool(cv::Mat&)> grab, Mailbox* mb, Frame
       continue;
     }
     fails = 0;
+    if (roll180) { cv::Mat g; cv::rotate(f, g, cv::ROTATE_180); f = g; }
     const double tRead = NowS();  // instant de réception ; l'image a été prise un peu avant (voir camDelay)
     const double tSm = clk.Update(frameNo++, tRead);
     if (shareOn && !shareFailed) {
@@ -763,6 +766,7 @@ static void StereoPreviewThread(int ci, int ciR, int camW, int H, int fps, int f
     } else {
       f = l;
     }
+    if (SavedInt("camroll", 0, 0, 1) != 0) { cv::Mat g; cv::rotate(f, g, cv::ROTATE_180); f = g; }   // module monte a l'envers : meme image que celle du suivi
     ar6pv::Shared().Publish(f);
   }
 }
@@ -955,6 +959,7 @@ int main(int argc, char** argv) {
     std::cout << "Deux cameras separees : " << camW << "x" << H << " chacune, assemblees en " << W << "x" << H << " (gauche|droite). Elles ne sont pas synchronisees par le materiel.\n";
   int udpPort = AskInt("udp", "Port UDP vers Unity sur ce PC (0 = desactive)", 9876, 0, 65535);
   int shareFrames = AskInt("share", "Partager l'image de la camera avec Unity pour le passthrough (1 = oui, 0 = non)", 1, 0, 1);
+  const int camRoll = AskInt("camroll", "Module stereo monte a l'envers (tourne de 180 deg) : 1 = oui (image tournee, calibration adaptee), 0 = non", 0, 0, 1);
   int autoTrack = AskInt("autotrack", "Demarrer le tracking automatiquement (1 = oui, 0 = non)", 1, 0, 1);
   // Eye tracking (2 cameras infrarouges d'oeil). Reponse 0 = rien n'est cree : ni camera, ni thread, ni socket.
   int eyeOn = AskInt("eye", "Eye tracking avec 1 ou 2 cameras d'oeil (1 = oui, 0 = non : aucune charge ; 1 ou 2 cameras : cle eyeuse)", 0, 0, 1);
@@ -995,6 +1000,11 @@ int main(int argc, char** argv) {
   if (dir != "-") {
     if (LoadCalibAuto(dir, calib, calibErr)) {
       haveCalib = true;
+      if (calib.roll != camRoll) {   // fichiers RTAB-Map / calibration faite avec l'autre montage : ré-exprimés pour l'image telle que la sonde la traite
+        RollCalib180(calib);
+        std::cout << "Module monte a l'envers (camroll = " << camRoll << ") : calibration " << (camRoll ? "retournee de 180 deg (gauche <-> droite)" : "remise a l'endroit")
+                  << " ; le fichier sur disque n'est pas modifie.\n";
+      }
       std::cout << "Calibration chargee (" << calib.files << ", " << (calib.source == "ar6dof" ? "AR6DoF" : "RTAB-Map") << "), faite en "
                 << calib.size.width << "x" << calib.size.height << " par oeil.\n";
       if (calib.source == "ar6dof")
@@ -1209,7 +1219,7 @@ int main(int argc, char** argv) {
       return true;
     };
   }
-  std::thread capThread(CaptureThread, grab, &mb, &share, shareFrames != 0);
+  std::thread capThread(CaptureThread, grab, &mb, &share, shareFrames != 0, camRoll != 0);
   std::thread pump(PreviewPump, false);   // apercus des yeux / de la bouche, seulement quand ils sont demandes
   std::cout << "\nPilotage par l'application ou Unity (UDP 9877) : aucune fenetre, aucune touche.\n";
   // Les messages d'état (montage de l'IMU, suivi, vérification de la calibration) ne s'affichaient que dans les fenêtres :
@@ -1237,7 +1247,9 @@ int main(int argc, char** argv) {
   };
   WriteCalStatus(true);   // efface un etat laisse par un lancement precedent
   auto CalDir = [&]() { return dir != "-" ? dir : ExeDir() + "\\calibration"; };
-  auto ApplyCalib = [&](const StereoCalib& nc) {
+  auto ApplyCalib = [&](const StereoCalib& ncIn) {
+    StereoCalib nc = ncIn;
+    if (nc.roll != camRoll) RollCalib180(nc);   // import RTAB-Map converti (fichier natif écrit tel quel, roll 0) : ré-exprimé pour l'image traitée
     calibRaw = nc;
     calib = nc;
     haveCalib = true;
@@ -1299,6 +1311,7 @@ int main(int argc, char** argv) {
           std::filesystem::copy_file(nat, std::filesystem::path(dst) / "ar6dof_calib.prev.yml", ec);
         }
         StereoCalib nc = calSess.Result().calib;
+        nc.roll = camRoll;   // les images de la calibration sont déjà tournées (camroll) : le fichier le dit, il sera relu tel quel
         std::string err;
         if (SaveNativeCalib(nc, nat.string(), err)) {
           ApplyCalib(nc);

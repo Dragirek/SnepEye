@@ -95,7 +95,7 @@ struct Loc { HWND h; const wchar_t* fr; const wchar_t* en; };
 std::vector<Loc> g_loc;
 
 enum {
-  ID_LANG = 100, ID_CAMTYPE, ID_CAM, ID_CAM_REFRESH, ID_CAMR_REFRESH, ID_EYEL_REFRESH, ID_EYER_REFRESH, ID_MOUTH_REFRESH, ID_CAMR, ID_CAMHINT, ID_MODE, ID_W, ID_H, ID_FPS, ID_BACKEND, ID_MFDIRECT, ID_TRACKMODE, ID_MONODEPTH,
+  ID_LANG = 100, ID_CAMTYPE, ID_CAM, ID_CAM_REFRESH, ID_CAMR_REFRESH, ID_EYEL_REFRESH, ID_EYER_REFRESH, ID_MOUTH_REFRESH, ID_CAMR, ID_CAMHINT, ID_MODE, ID_W, ID_H, ID_FPS, ID_BACKEND, ID_MFDIRECT, ID_CAMROLL, ID_TRACKMODE, ID_MONODEPTH,
   ID_PORT, ID_PORT_REFRESH, ID_CALDIR, ID_CALBROWSE, ID_BASE, ID_IMUSTAT, ID_MOUNTMSG,
   ID_UDP, ID_SHARE, ID_BLE, ID_AUTOTRACK,
   ID_EYEBOTH, ID_EYESWAP, ID_EYEL, ID_EYER, ID_EYELROT, ID_EYERROT, ID_EYEMODE, ID_EYEFPS, ID_EYEBACK, ID_EYE_CAL, ID_EYE_RECENTER, ID_EYE_CLEAR, ID_EYE_FOV, ID_EYESTAT,
@@ -796,6 +796,7 @@ void ConfigToFields() {
   SetSel(ID_BACKEND, CfgInt("backend", 0) == 1 ? 1 : 0);
   SetSel(ID_TRACKMODE, CfgInt("trackmode", 0) == 1 ? 1 : 0);
   SetText(ID_MONODEPTH, std::to_wstring(CfgInt("monodepth", 150)));
+  SetChecked(ID_CAMROLL, CfgInt("camroll", 0) != 0);   // module stéréo monté à l'envers (tourné de 180°)
   SetChecked(ID_MFDIRECT, CfgInt("mfdirect", 1) != 0);   // lecteur direct par défaut : repli automatique sur OpenCV si la caméra ne le supporte pas
 
   std::string pn = CfgStr("portname", "");
@@ -891,6 +892,7 @@ void WriteCameraKeys(int w, int h, int f, bool two) {
   g_cfg["fps"] = std::to_string(f);
   g_cfg["backend"] = std::to_string(GetSel(ID_BACKEND) == 1 ? 1 : 0);
   g_cfg["mfdirect"] = IsChecked(ID_MFDIRECT) ? "1" : "0";
+  g_cfg["camroll"] = IsChecked(ID_CAMROLL) ? "1" : "0";
 }
 
 // Écrit dans g_cfg les réglages des caméras des yeux et de la bouche (caméra, mode, sens, cadence, pilote).
@@ -918,7 +920,7 @@ void WriteTrackerKeys(int efps, int mfps) {
 
 // Tout ce que ar6dof_probe lit au démarrage au sujet des caméras : si cette signature change, un mode services déjà lancé doit être relancé.
 std::string TrackerSig() {
-  static const char* kKeys[] = {"cam", "camR", "width", "height", "fps", "backend", "mfdirect",
+  static const char* kKeys[] = {"cam", "camR", "camroll", "width", "height", "fps", "backend", "mfdirect",
                                 "eye", "eyeuse", "eyeswap", "mouth", "eyecamL", "eyecamR", "eyefps", "eyebackend", "eyew", "eyeh", "eyecamfps", "eyefourcc", "eyerotL", "eyerotR",
                                 "mouthcam", "mouthfps", "mouthbackend", "mouthw", "mouthh", "mouthcamfps", "mouthfourcc", "mouthrot", "portname"};
   std::string sig;
@@ -2684,7 +2686,8 @@ void CreateControls() {
   g_buildPage = PG_CAM;
   CardBox(L"Caméra stéréo", L"Stereo camera", X, 62, CWd, 272, 1);
   Label(L"Type", L"Type", X + PAD, 100, 160);
-  Combo(X + C0, 96, CR, ID_CAMTYPE);
+  Combo(X + C0, 96, CR - 176, ID_CAMTYPE);
+  Check(L"Monté à l'envers (180°)", L"Mounted upside down (180°)", X + C0 + CR - 168, 96, 168, ID_CAMROLL);
   g_lblCam = Label(L"Caméra", L"Camera", X + PAD, 138, 160);
   CamCombo(X + C0, 134, CR - 90, ID_CAM);
   Button(L"Actualiser", L"Refresh", X + C0 + CR - 80, 133, 80, 28, ID_CAM_REFRESH);
@@ -3030,6 +3033,14 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
           break;
         case ID_EYESWAP:
           if (code == BN_CLICKED) ApplyLiveConfig();
+          break;
+        case ID_CAMROLL:   // lu au démarrage de la sonde : le suivi en cours doit être relancé (l'aperçu, lui, suit tout de suite)
+          if (code == BN_CLICKED) {
+            ApplyLiveConfig();
+            if (g_procs.full) MessageBoxW(g_wnd, Tr(L"Arrête puis relance le suivi pour appliquer ce réglage. La calibration n'a pas besoin d'être refaite : elle est adaptée automatiquement.",
+                                                    L"Stop and restart tracking to apply this setting. No need to recalibrate: the calibration is adapted automatically."),
+                                          Tr(L"Montage de la caméra", L"Camera mounting"), MB_OK | MB_ICONINFORMATION);
+          }
           break;
         case ID_PV_CAM: TogglePreview(0); UpdateState(); break;
         case ID_PV_EYE: TogglePreview(1); UpdateState(); break;

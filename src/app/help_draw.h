@@ -135,7 +135,7 @@ struct SlideText { const wchar_t* title[2]; const wchar_t* bullet[3][2]; const w
 // [0] = français, [1] = anglais
 const SlideText kText[kSlides] = {
   {{L"Démarrer en 3 étapes", L"Get started in 3 steps"},
-   {{L"Choisis ta caméra (ou tes deux) et le port COM de l'IMU : chaque choix est pris en compte tout de suite.", L"Pick your camera (or both cameras) and the IMU's COM port: each choice applies immediately."},
+   {{L"Choisis ta caméra, coche « Monté à l'envers » si elle est tournée de 180°, puis le port COM de l'IMU.", L"Pick your camera (or both cameras) and the IMU's COM port: each choice applies immediately."},
     {L"Démarrer le suivi lance le casque ; ensuite, appuie sur Play dans Unity.", L"Start tracking launches the headset; then press Play in Unity."},
     {L"Face tracking (yeux, bouche, visage) est facultatif : laisse « Aucune » si tu n'as pas ces caméras.", L"The Face tracking page (eyes, mouth, face) is optional: leave \"None\" if you don't have those cameras."}},
    {L"Conseillé : laisse « Lecteur direct Media Foundation » coché (page Avancé) : moins de latence et de CPU.", L"Recommended: keep \"Direct Media Foundation reader\" checked (Advanced page): lower latency and CPU."}},
