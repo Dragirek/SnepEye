@@ -135,9 +135,9 @@ struct SlideText { const wchar_t* title[2]; const wchar_t* bullet[3][2]; const w
 // [0] = français, [1] = anglais
 const SlideText kText[kSlides] = {
   {{L"Démarrer en 3 étapes", L"Get started in 3 steps"},
-   {{L"Choisis ta caméra (ou tes deux caméras) et le port COM de l'IMU, puis clique sur Enregistrer.", L"Pick your camera (or both cameras) and the IMU's COM port, then click Save."},
+   {{L"Choisis ta caméra (ou tes deux) et le port COM de l'IMU : chaque choix est pris en compte tout de suite.", L"Pick your camera (or both cameras) and the IMU's COM port: each choice applies immediately."},
     {L"Démarrer le suivi lance le casque ; ensuite, appuie sur Play dans Unity.", L"Start tracking launches the headset; then press Play in Unity."},
-    {L"Les pages Yeux et Bouche sont facultatives : passe-les si tu n'as pas ces caméras.", L"The Eyes and Mouth pages are optional: skip them if you don't have those cameras."}},
+    {L"Face tracking (yeux, bouche, visage) est facultatif : laisse « Aucune » si tu n'as pas ces caméras.", L"The Face tracking page (eyes, mouth, face) is optional: leave \"None\" if you don't have those cameras."}},
    {L"Conseillé : laisse « Lecteur direct Media Foundation » coché (page Avancé) : moins de latence et de CPU.", L"Recommended: keep \"Direct Media Foundation reader\" checked (Advanced page): lower latency and CPU."}},
   {{L"Stéréo ou une seule caméra ?", L"Stereo or a single camera?"},
    {{L"Stéréo : les deux caméras mesurent la profondeur, le suivi est précis et à la bonne échelle dès le départ.", L"Stereo: both cameras measure depth, tracking is precise and at the right scale from the start."},
@@ -149,11 +149,11 @@ const SlideText kText[kSlides] = {
     {L"Tiens-le immobile, entier et visible par les deux caméras : l'application enregistre toute seule quand c'est net.", L"Hold it still, fully visible to both cameras: the app records by itself when it is sharp."},
     {L"Change de pose à chaque vue : près, loin, coins, bords et inclinaisons.", L"Change pose every view: near, far, corners, edges and tilts."}},
    {L"Conseillé : fais les 16 poses (le calcul est possible dès 10 vues, mais le résultat est meilleur avec toutes).", L"Recommended: do all 16 poses (calculation is possible from 10 views, but the result is better with all of them)."}},
-  {{L"Yeux et bouche (facultatif)", L"Eyes and mouth (optional)"},
-   {{L"Choisis la caméra de chaque œil dans la page Yeux ; la pupille et le reflet infrarouge sont suivis.", L"Pick each eye's camera in the Eyes page; the pupil and the infrared glint are tracked."},
+  {{L"Face tracking (facultatif)", L"Face tracking (optional)"},
+   {{L"Choisis la caméra de chaque œil (un seul œil : l'autre sur Aucune) et celle de la bouche. Glisse un flux sur un autre pour les échanger.", L"Pick each eye's camera (one eye only: the other on None) and the mouth camera. Drag a stream onto another to swap them."},
     {L"Étalonne les yeux une fois (points affichés sur l'écran) ; si le regard dérive plus tard, clique sur Recentrer.", L"Calibrate the eyes once (points shown on screen); if gaze drifts later, click Recenter."},
-    {L"Bouche : fais les 4 poses (neutre, ouverte, large, étroite) pour régler l'ouverture et la largeur.", L"Mouth: do the 4 poses (neutral, open, wide, narrow) to set opening and width."}},
-   {L"Conseillé : étalonne d'abord les yeux, puis la bouche, et laisse l'éclairage stable pendant l'étalonnage.", L"Recommended: calibrate the eyes first, then the mouth, and keep lighting stable while calibrating."}},
+    {L"Visage : lance la séance d'apprentissage (≈ 2 min 40, voix) casque sur la tête ; « Refaire le neutre » si la tête ou la barbe change.", L"Face: run the learning session (≈ 2 min 40, voice) with the headset on; \"Redo the neutral\" if the head or beard changes."}},
+   {L"Conseillé : yeux d'abord, puis visage, éclairage stable. Une caméra débranchée reste grisée et est reprise au rebranchement.", L"Recommended: eyes first, then face, stable lighting. An unplugged camera stays greyed out and is picked up again when reconnected."}},
   {{L"Dans le casque", L"Inside the headset"},
    {{L"Réglages sensibles (IPD, contrôle précis) : les boutons − et + changent d'un cran, sans viser un curseur.", L"Sensitive settings (IPD, fine control): the − and + buttons change one notch, no need to aim a slider."},
     {L"Un jeu et son menu sont liés : ils se déplacent ensemble. « Cacher le menu » ne laisse que le jeu.", L"A game and its menu are linked: they move together. \"Hide menu\" leaves only the game."},
@@ -215,7 +215,7 @@ inline void Draw(Raster& r, const Theme& th, int slide, double t, bool en) {
   const double enter = Smooth(t * 2.5);   // les éléments apparaissent en fondu court
 
   if (slide == 0) {   // ---- démarrage : 3 étapes
-    const wchar_t* lab[3][2] = {{L"Choisir la caméra et le port de l'IMU", L"Pick the camera and the IMU port"}, {L"Enregistrer les réglages", L"Save the settings"}, {L"Démarrer le suivi", L"Start tracking"}};
+    const wchar_t* lab[3][2] = {{L"Choisir la caméra et le port de l'IMU", L"Pick the camera and the IMU port"}, {L"Les réglages s'appliquent tout de suite", L"Settings apply immediately"}, {L"Démarrer le suivi", L"Start tracking"}};
     const int step = (int)std::floor(t / 1.7) % 3;
     const double ph = std::fmod(t, 1.7) / 1.7;
     for (int i = 0; i < 3; i++) {
@@ -330,7 +330,7 @@ inline void Draw(Raster& r, const Theme& th, int slide, double t, bool en) {
     r.Disc(mx, my, mw + 10, mh + 12, Mix(0xD9667A, th.card, 0.15));
     r.Disc(mx, my, mw, mh, 0x3A1418);
     r.Poly({{mx - mw * 0.6, my - mh * 0.55}, {mx + mw * 0.6, my - mh * 0.55}, {mx + mw * 0.5, my - mh * 0.15}, {mx - mw * 0.5, my - mh * 0.15}}, 0xF4F4F4);
-    r.Text(400, 322, 200, 28, en ? L"Mouth: opening and width" : L"Bouche : ouverture et largeur", 0, th.dim, 5);
+    r.Text(400, 322, 200, 28, en ? L"Mouth and face: learned expressions" : L"Bouche et visage : expressions apprises", 0, th.dim, 5);
     r.Box(430, 268, 140, 10, 5, Mix(th.card, th.dim, 0.3));
     r.Box(430, 268, 140 * open, 10, 5, th.accent);
   } else {   // ---- dans le casque

@@ -62,6 +62,7 @@ std::vector<std::pair<HWND, int>> g_stepCtl;   // contrôle de la page Calibrati
 int g_buildSteps = 0;              // masque appliqué aux contrôles et cartes en cours de création (0 = toutes les étapes)
 int g_calStep = 0;                 // étape affichée de la page Calibration (calview::Step)
 int g_dpi = 96;
+HWND g_helpWnd = nullptr;           // fenêtre d'aide (ouverte par un bouton « ? »)
 int g_helpSlide = 0;               // page Aide : diapositive affichée
 DWORD g_helpStart = 0;             // instant (GetTickCount) où elle est apparue : fait avancer l'animation
 bool g_loading = false;            // vrai pendant qu'on remplit les champs (pas de réaction aux changements)
@@ -97,7 +98,7 @@ enum {
   ID_LANG = 100, ID_CAMTYPE, ID_CAM, ID_CAM_REFRESH, ID_CAMR_REFRESH, ID_EYEL_REFRESH, ID_EYER_REFRESH, ID_MOUTH_REFRESH, ID_CAMR, ID_CAMHINT, ID_MODE, ID_W, ID_H, ID_FPS, ID_BACKEND, ID_MFDIRECT, ID_TRACKMODE, ID_MONODEPTH,
   ID_PORT, ID_PORT_REFRESH, ID_CALDIR, ID_CALBROWSE, ID_BASE, ID_IMUSTAT, ID_MOUNTMSG,
   ID_UDP, ID_SHARE, ID_BLE, ID_AUTOTRACK,
-  ID_EYEUSE, ID_EYESWAP, ID_EYEL, ID_EYER, ID_EYELROT, ID_EYERROT, ID_EYEMODE, ID_EYEFPS, ID_EYEBACK, ID_EYE_CAL, ID_EYE_RECENTER, ID_EYE_CLEAR, ID_EYE_FOV, ID_EYESTAT,
+  ID_EYEBOTH, ID_EYESWAP, ID_EYEL, ID_EYER, ID_EYELROT, ID_EYERROT, ID_EYEMODE, ID_EYEFPS, ID_EYEBACK, ID_EYE_CAL, ID_EYE_RECENTER, ID_EYE_CLEAR, ID_EYE_FOV, ID_EYESTAT,
   ID_MOUTHCAM, ID_MOUTHROT, ID_MOUTHMODE, ID_MOUTHFPS, ID_MOUTHBACK, ID_MC_SESSION, ID_MC_NEUTRAL, ID_MC_CLEAR, ID_MOUTHSTAT,
   ID_PV_CAM, ID_PV_EYE, ID_PVW_CAM, ID_PVW_EYE, ID_PVW_IMU, ID_PVW_TRK,
   ID_THREADS, ID_KEEP,
@@ -108,11 +109,12 @@ enum {
   ID_CAL_MSG, ID_CAL_TIPT, ID_CAL_TIPB, ID_CAL_CALC, ID_CAL_SWAP, ID_CAL_CANCEL, ID_CAL_COMP, ID_CAL_RES, ID_CAL_WARN, ID_CAL_RNOTE, ID_CAL_APPLY, ID_CAL_TOVERIFY, ID_CAL_REDO,
   ID_CAL_VTXT, ID_CAL_VDIST, ID_CAL_VMEASURE, ID_CAL_VFIX, ID_CAL_VBACK,
   ID_CAL_GFX_BAR, ID_CAL_GFX_PV, ID_CAL_GFX_TIP, ID_CAL_GFX_GOALS, ID_CAL_GFX_EX, ID_CAL_GFX_PV2, ID_CAL_GFX_VB,
-  ID_HELP,
-  ID_NAV0 = 300   // 9 pages : ID_NAV0 .. ID_NAV0 + 8
+  ID_NAV0 = 300   // 8 pages : ID_NAV0 .. ID_NAV0 + 7
 };
-const int kNavCount = 9;
-enum { PG_CAM = 0, PG_CALIB, PG_SENSORS, PG_UNITY, PG_FACE, PG_TRACK, PG_LOG, PG_ADV, PG_HELP };
+const int ID_HELPQ0 = 600;   // boutons « ? » des cartes : ID_HELPQ0 + numéro de diapositive d'aide
+
+const int kNavCount = 8;
+enum { PG_CAM = 0, PG_CALIB, PG_SENSORS, PG_UNITY, PG_FACE, PG_TRACK, PG_LOG, PG_ADV };
 
 // Modes courants proposés seulement quand la caméra ne répond pas à la question « quels modes as-tu ? » (déjà utilisée par ar6dof_probe, par exemple).
 struct Preset { int w, h, fps; };
@@ -210,7 +212,12 @@ HWND Mk(const wchar_t* cls, const wchar_t* fr, const wchar_t* en, DWORD style, i
 }
 
 // Carte arrondie (comme dans les Paramètres de Windows 11) : dessinée par WM_PAINT, avec son titre ; les contrôles se posent dessus.
-void CardBox(const wchar_t* fr, const wchar_t* en, int x, int y, int w, int h) { g_cards.push_back({g_buildPage, x, y, w, h, fr, en, g_buildSteps}); }
+HWND Button(const wchar_t* fr, const wchar_t* en, int x, int y, int w, int h, int id);
+// help >= 0 : un bouton « ? » en haut à droite de la carte ouvre l'aide (diapositive `help`) dans une petite fenêtre, sans quitter la page ni perdre la progression.
+void CardBox(const wchar_t* fr, const wchar_t* en, int x, int y, int w, int h, int help = -1) {
+  g_cards.push_back({g_buildPage, x, y, w, h, fr, en, g_buildSteps});
+  if (help >= 0) Button(L"?", L"?", x + w - 46, y + 8, 30, 26, ID_HELPQ0 + help);
+}
 bool CardShown(const Card& c) { return c.page == g_page && (c.steps == 0 || (c.steps & (1 << g_calStep)) != 0); }
 HWND Label(const wchar_t* fr, const wchar_t* en, int x, int y, int w, int h = 20) { return Mk(L"STATIC", fr, en, SS_LEFT | SS_NOPREFIX, x, y, w, h, -1); }
 // Case à cocher dessinée par nous (BS_OWNERDRAW) : carré arrondi qui prend la couleur d'accentuation de Windows ; l'état est gardé dans une propriété de la fenêtre.
@@ -222,6 +229,13 @@ HWND Check(const wchar_t* fr, const wchar_t* en, int x, int y, int w, int id) {
 }
 HWND Button(const wchar_t* fr, const wchar_t* en, int x, int y, int w, int h, int id) { return Mk(L"BUTTON", fr, en, BS_PUSHBUTTON | WS_TABSTOP, x, y, w, h, id); }
 HWND Combo(int x, int y, int w, int id) { return Mk(L"COMBOBOX", nullptr, nullptr, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, x, y, w, 260, id); }
+// Combo de choix de caméra : dessiné par nous (DrawCamCombo) pour montrer en grisé une caméra mémorisée mais débranchée.
+HWND CamCombo(int x, int y, int w, int id) {
+  HWND c = Mk(L"COMBOBOX", nullptr, nullptr, CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, x, y, w, 260, id);
+  SendMessageW(c, CB_SETITEMHEIGHT, (WPARAM)-1, S(20));
+  SendMessageW(c, CB_SETITEMHEIGHT, 0, S(20));
+  return c;
+}
 HWND Edit(int x, int y, int w, int id, bool number = false) {
   return Mk(L"EDIT", nullptr, nullptr, ES_AUTOHSCROLL | WS_TABSTOP | (number ? ES_NUMBER : 0), x, y, w, 24, id, WS_EX_CLIENTEDGE);
 }
@@ -329,16 +343,6 @@ void FillOrient(int id) {
   SetSel(id, sel >= 0 && sel < 6 ? sel : 0);
 }
 
-// Face tracking : usage des caméras d'yeux (0 = désactivés, 1 = une caméra pour les deux yeux, 2 = une caméra par œil) et source affichée dans la carte d'aperçu.
-void FillEyeUse(int id) {
-  int sel = GetSel(id);
-  ClearCombo(id);
-  AddItem(id, Tr(L"Désactivés", L"Disabled"));
-  AddItem(id, Tr(L"Une caméra pour les deux yeux", L"One camera for both eyes"));
-  AddItem(id, Tr(L"Deux caméras (une par œil)", L"Two cameras (one per eye)"));
-  SetSel(id, sel >= 0 && sel < 3 ? sel : 0);
-}
-
 void FillTrackModes(int id) {
   int sel = GetSel(id);
   ClearCombo(id);
@@ -346,6 +350,36 @@ void FillTrackModes(int id) {
   AddItem(id, Tr(L"Monocaméra : caméra gauche seule (expérimental)", L"Mono camera: left camera only (experimental)"));
   SetSel(id, sel >= 0 ? sel : 0);
 }
+
+// Les cinq choix de caméra (passthrough gauche / droite, œil gauche / droit, bouche). Chacun mémorise l'IDENTITÉ de sa caméra (et son nom) :
+// une caméra débranchée reste affichée en grisé « (absente) » et gardée dans le choix (jamais remplacée par une autre) ; rebranchée, elle est reprise toute seule.
+struct SlotDef { int combo; bool none; const char *k, *kid, *kname; };
+const SlotDef kSlots[5] = {{ID_CAM, false, "cam", "camid", "camname"},          {ID_CAMR, false, "camR", "camRid", "camRname"},
+                           {ID_EYEL, true, "eyecamL", "eyecamLid", "eyecamLname"}, {ID_EYER, true, "eyecamR", "eyecamRid", "eyecamRname"},
+                           {ID_MOUTHCAM, true, "mouthcam", "mouthcamid", "mouthcamname"}};
+struct MissCam { std::string id, name; };
+std::vector<MissCam> g_miss;   // caméras mémorisées mais non branchées en ce moment (entrées numérotées après les caméras présentes)
+
+// Entrées d'une liste de caméras : d'abord les caméras présentes (g_cams), puis les absentes (g_miss).
+int MissIndex(const std::string& id, const std::string& name) {
+  for (size_t k = 0; k < g_miss.size(); k++)
+    if (g_miss[k].id == id) return (int)(g_cams.size() + k);
+  g_miss.push_back({id, name.empty() ? std::string("caméra") : name});
+  return (int)(g_cams.size() + g_miss.size() - 1);
+}
+std::string CamIdOfIndex(int idx) {
+  if (idx < 0) return std::string();
+  if ((size_t)idx < g_camIds.size()) return g_camIds[idx];
+  const size_t k = (size_t)idx - g_cams.size();
+  return k < g_miss.size() ? g_miss[k].id : std::string();
+}
+std::string CamNameOfIndex(int idx) {
+  if (idx < 0) return std::string();
+  if ((size_t)idx < g_cams.size()) return g_cams[idx];
+  const size_t k = (size_t)idx - g_cams.size();
+  return k < g_miss.size() ? g_miss[k].name : std::string();
+}
+int RealCam(int idx) { return idx >= 0 && (size_t)idx < g_cams.size() ? idx : -1; }   // numéro utilisable pour ouvrir une caméra (-1 : aucune ou absente)
 
 void FillCams(int id, bool withNone) {
   int sel = GetSel(id);
@@ -355,15 +389,26 @@ void FillCams(int id, bool withNone) {
     std::string tag = i < g_camIds.size() ? camid::Tag(g_camIds[i]) : std::string();   // distingue des caméras de même nom (« USB Camera » x3)
     AddItem(id, L"[" + std::to_wstring(i) + L"] " + A2W(g_cams[i], CP_UTF8) + (tag.empty() ? L"" : L"   (" + A2W(tag, CP_UTF8) + L")"));
   }
+  for (const MissCam& m : g_miss) {
+    std::string tag = camid::Tag(m.id);
+    AddItem(id, Tr(L"(absente) ", L"(not connected) ") + A2W(m.name, CP_UTF8) + (tag.empty() ? L"" : L"   (" + A2W(tag, CP_UTF8) + L")"));
+    SendMessageW(H(id), CB_SETITEMDATA, SendMessageW(H(id), CB_GETCOUNT, 0, 0) - 1, 1);   // 1 = absente : dessinée en grisé (DrawCamCombo)
+  }
   SetSel(id, sel >= 0 ? sel : 0);
 }
+void RefillCamCombos() { for (const SlotDef& d : kSlots) FillCams(d.combo, d.none); }
 
-// Identité enregistrée pour le numéro `idx` de la liste actuelle ("" si inconnue) et numéro actuel d'une identité (`fallback` si elle n'est plus branchée).
-std::string CamIdOfIndex(int idx) { return idx >= 0 && (size_t)idx < g_camIds.size() ? g_camIds[idx] : std::string(); }
-int CamIndexOfId(const std::vector<std::string>& ids, const std::string& id, int fallback) {
+// Numéro d'entrée choisi dans un combo de caméra (-1 : « Aucune »), et pose d'une entrée.
+int SlotEntry(const SlotDef& d) { const int sel = GetSel(d.combo); return d.none ? sel - 1 : sel; }
+void SetSlotEntry(const SlotDef& d, int e) { SetSel(d.combo, d.none ? std::max(-1, e) + 1 : std::max(0, e)); }
+
+// Entrée correspondant à une identité mémorisée : la caméra si elle est branchée, sinon une entrée « absente ». Sans identité (ancienne configuration) : `legacy` (ancien numéro).
+int EntryForId(const std::string& id, const std::string& name, int legacy) {
+  if (id.empty()) return legacy < (int)g_cams.size() ? legacy : (g_cams.empty() ? -1 : (int)g_cams.size() - 1);
+  const std::string n = camid::Normalize(id);
   bool found = false;
-  const int r = camid::Resolve(ids, id, fallback, &found);
-  return found ? r : fallback;
+  const int r = camid::Resolve(g_camIds, n, -1, &found);
+  return found ? r : MissIndex(n, name);
 }
 
 void FillPorts() {
@@ -400,6 +445,7 @@ void ScanDevices() {
 bool IsTwoCams() { return GetSel(ID_CAMTYPE) == 1; }
 
 std::vector<CamMode> QueryModes(int idx) {
+  if (idx < 0 || (size_t)idx >= g_cams.size()) return {};   // caméra absente (débranchée) : aucun mode à lire
   auto it = g_modeCache.find(idx);
   if (it != g_modeCache.end()) return it->second;
   std::vector<CamMode> v;
@@ -537,8 +583,8 @@ void RebuildModeSlot(ModeSlot& s, int comboId, int camA, int camB) {
   g_loading = prevLoading;
 }
 
-void RebuildEyeModes() { RebuildModeSlot(g_eyeMode, ID_EYEMODE, GetSel(ID_EYEL) - 1, GetSel(ID_EYEUSE) == 2 ? GetSel(ID_EYER) - 1 : -1); }
-void RebuildMouthModes() { RebuildModeSlot(g_mouthMode, ID_MOUTHMODE, GetSel(ID_MOUTHCAM) - 1, -1); }
+void RebuildEyeModes() { RebuildModeSlot(g_eyeMode, ID_EYEMODE, RealCam(GetSel(ID_EYEL) - 1), IsChecked(ID_EYEBOTH) ? -1 : RealCam(GetSel(ID_EYER) - 1)); }
+void RebuildMouthModes() { RebuildModeSlot(g_mouthMode, ID_MOUTHMODE, RealCam(GetSel(ID_MOUTHCAM) - 1), -1); }
 
 // L'utilisateur a choisi une entrée : 0 = Automatique, sinon un mode de la liste (l'entrée « (enregistré) » ne change rien).
 void OnModeSlotChanged(ModeSlot& s, int comboId) {
@@ -667,35 +713,25 @@ void RebuildModes(bool autoPick) {
 
 void RefreshCameras() {
   // Les choix sont suivis par IDENTITÉ : si Windows renumérote les caméras (reconnexion USB), chaque liste garde la même caméra.
-  const std::vector<std::string> oldIds = g_camIds;
-  auto oldId = [&](int idx) { return idx >= 0 && (size_t)idx < oldIds.size() ? oldIds[idx] : std::string(); };
-  const std::string idCam = oldId(GetSel(ID_CAM)), idCamR = oldId(GetSel(ID_CAMR)), idEyeL = oldId(GetSel(ID_EYEL) - 1), idEyeR = oldId(GetSel(ID_EYER) - 1),
-                    idMouth = oldId(GetSel(ID_MOUTHCAM) - 1);
+  // Une caméra qui n'est plus branchée reste choisie (entrée « absente » grisée) ; rebranchée, elle est reprise.
+  std::string ids[5], names[5];
+  int ent[5];
+  for (int i = 0; i < 5; i++) {
+    const int e = SlotEntry(kSlots[i]);
+    ids[i] = CamIdOfIndex(e);
+    names[i] = CamNameOfIndex(e);
+    ent[i] = e;
+  }
   ScanDevices();
   g_modeCache.clear();
+  g_miss.clear();
   bool prevLoading = g_loading;
   g_loading = true;
-  int sl = CamIndexOfId(g_camIds, idCam, GetSel(ID_CAM)), sr = CamIndexOfId(g_camIds, idCamR, GetSel(ID_CAMR));
-  // yeux / bouche : une caméra qui n'est plus branchée passe à « Aucune » (jamais remplacée par la caméra qui a pris son numéro)
-  auto pickOpt = [&](const std::string& id, int cur) {
-    if (cur <= 0 || id.empty()) return cur;
-    bool found = false;
-    const int r = camid::Resolve(g_camIds, id, cur - 1, &found);
-    return found ? r + 1 : 0;
-  };
-  int el = pickOpt(idEyeL, GetSel(ID_EYEL)), er = pickOpt(idEyeR, GetSel(ID_EYER)), sm = pickOpt(idMouth, GetSel(ID_MOUTHCAM));
-  FillCams(ID_CAM, false);
-  FillCams(ID_CAMR, false);
-  FillCams(ID_EYEL, true);
-  FillCams(ID_EYER, true);
-  FillCams(ID_MOUTHCAM, true);
+  for (int i = 0; i < 5; i++)
+    ent[i] = ids[i].empty() ? (ent[i] < (int)g_cams.size() ? ent[i] : -1) : EntryForId(ids[i], names[i], -1);
+  RefillCamCombos();
   FillPorts();
-  int n = (int)g_cams.size();
-  SetSel(ID_CAM, std::min(std::max(sl, 0), std::max(0, n - 1)));
-  SetSel(ID_CAMR, std::min(std::max(sr, 0), std::max(0, n - 1)));
-  SetSel(ID_EYEL, std::min(std::max(el, 0), n));
-  SetSel(ID_EYER, std::min(std::max(er, 0), n));
-  SetSel(ID_MOUTHCAM, std::min(std::max(sm, 0), n));
+  for (int i = 0; i < 5; i++) SetSlotEntry(kSlots[i], ent[i]);
   g_loading = prevLoading;
   RebuildModes(false);
   g_eyeMode.stale = g_mouthMode.stale = true;
@@ -704,7 +740,7 @@ void RefreshCameras() {
 }
 
 // Branchement / débranchement USB (WM_DEVICECHANGE, regroupé 2 s) : si la liste des caméras a changé, on la relit en gardant chaque choix sur SA
-// caméra (par identité) et on réécrit la configuration avec les nouveaux numéros. Une caméra qui a disparu passe à « Aucune ».
+// caméra (par identité) et on réécrit la configuration avec les nouveaux numéros. Une caméra qui a disparu reste choisie, affichée « (absente) » en grisé, et est reprise quand elle revient.
 void ApplyLiveConfig();
 void HotplugRescan() {
   std::vector<CameraInfo> now;
@@ -719,10 +755,13 @@ void HotplugRescan() {
 
 // ------------------------------------------------------------------ configuration <-> champs
 void UpdateEyeEnable() {
-  const int use = GetSel(ID_EYEUSE);   // 0 désactivés, 1 une caméra pour les deux yeux, 2 une caméra par œil
-  for (int id : {ID_EYEL, ID_EYELROT, ID_EYEMODE, ID_EYEFPS, ID_EYEBACK, ID_EYEL_REFRESH}) EnableWindow(H(id), use > 0);
-  for (int id : {ID_EYER, ID_EYERROT, ID_EYER_REFRESH}) EnableWindow(H(id), use == 2);
-  EnableWindow(H(ID_EYESWAP), use == 1);
+  const bool both = IsChecked(ID_EYEBOTH);   // une caméra pour les deux yeux : l'œil droit n'a pas de caméra à lui
+  const bool any = GetSel(ID_EYEL) > 0 || (!both && GetSel(ID_EYER) > 0);
+  for (int id : {ID_EYEMODE, ID_EYEFPS, ID_EYEBACK}) EnableWindow(H(id), any);
+  EnableWindow(H(ID_EYELROT), GetSel(ID_EYEL) > 0);
+  for (int id : {ID_EYER, ID_EYER_REFRESH}) EnableWindow(H(id), !both);
+  EnableWindow(H(ID_EYERROT), !both && GetSel(ID_EYER) > 0);
+  EnableWindow(H(ID_EYESWAP), both);
 }
 
 void UpdateMouthEnable() {
@@ -732,15 +771,21 @@ void UpdateMouthEnable() {
 
 void ConfigToFields() {
   g_loading = true;
-  int lastCam = std::max(0, (int)g_cams.size() - 1);
   int camR = CfgInt("camR", -1);
   bool two = camR >= 0;
   g_prevTwo = two;
   SetSel(ID_CAMTYPE, two ? 1 : 0);
-  const int cam0 = CamIndexOfId(g_camIds, CfgStr("camid", ""), CfgInt("cam", 0));   // l'identité enregistrée prime sur le numéro
-  if (two) camR = CamIndexOfId(g_camIds, CfgStr("camRid", ""), camR);
-  SetSel(ID_CAM, std::min(std::max(cam0, 0), lastCam));
-  SetSel(ID_CAMR, std::min(std::max(two ? camR : 1, 0), lastCam));
+  g_miss.clear();
+  int ent[5];
+  ent[0] = EntryForId(CfgStr("camid", ""), CfgStr("camname", ""), CfgInt("cam", 0));   // l'identité enregistrée prime sur le numéro
+  ent[1] = EntryForId(CfgStr("camRid", ""), CfgStr("camRname", ""), two ? camR : 1);
+  int eyeUse = CfgInt("eyeuse", -1);   // anciennes configurations : « eye=1 » voulait dire deux caméras d'œil
+  if (eyeUse < 0 || eyeUse > 2) eyeUse = CfgInt("eye", 0) != 0 ? 2 : 0;
+  ent[2] = eyeUse > 0 ? EntryForId(CfgStr("eyecamLid", ""), CfgStr("eyecamLname", ""), CfgInt("eyecamL", 1)) : -1;
+  ent[3] = eyeUse == 2 ? EntryForId(CfgStr("eyecamRid", ""), CfgStr("eyecamRname", ""), CfgInt("eyecamR", 2)) : -1;
+  ent[4] = CfgInt("mouth", 0) != 0 ? EntryForId(CfgStr("mouthcamid", ""), CfgStr("mouthcamname", ""), CfgInt("mouthcam", -1)) : -1;
+  RefillCamCombos();
+  for (int i = 0; i < 5; i++) SetSlotEntry(kSlots[i], ent[i]);
   int w = CfgInt("width", 1600), h = CfgInt("height", 600), f = CfgInt("fps", 120);
   if (two) w /= 2;   // deux caméras : le fichier garde la largeur de l'image assemblée, la fenêtre montre celle d'UNE caméra
   SetText(ID_W, std::to_wstring(w));
@@ -767,14 +812,8 @@ void ConfigToFields() {
   SetChecked(ID_BLE, CfgInt("app_ble", 1) != 0);
   SetChecked(ID_AUTOTRACK, CfgInt("autotrack", 1) != 0);
 
-  {   // anciennes configurations : « eye=1 » voulait dire deux caméras d'œil
-    int use = CfgInt("eyeuse", -1);
-    if (use < 0 || use > 2) use = CfgInt("eye", 0) != 0 ? 2 : 0;
-    SetSel(ID_EYEUSE, use);
-  }
+  SetChecked(ID_EYEBOTH, eyeUse == 1);   // une seule caméra pour les deux yeux (image coupée en deux)
   SetChecked(ID_EYESWAP, CfgInt("eyeswap", 0) != 0);
-  SetSel(ID_EYEL, std::min(std::max(CamIndexOfId(g_camIds, CfgStr("eyecamLid", ""), CfgInt("eyecamL", 1)) + 1, 0), (int)g_cams.size()));
-  SetSel(ID_EYER, std::min(std::max(CamIndexOfId(g_camIds, CfgStr("eyecamRid", ""), CfgInt("eyecamR", 2)) + 1, 0), (int)g_cams.size()));
   SetText(ID_EYEFPS, std::to_wstring(CfgInt("eyefps", 90)));
   SetSel(ID_EYEBACK, CfgInt("eyebackend", 0) == 1 ? 1 : 0);
   SetSel(ID_EYELROT, std::min(std::max(CfgInt("eyerotL", 0), 0), 5));
@@ -785,7 +824,6 @@ void ConfigToFields() {
   UpdateEyeEnable();
   SetText(ID_EYE_FOV, std::to_wstring(CfgInt("app_calfov", 60)));
 
-  SetSel(ID_MOUTHCAM, CfgInt("mouth", 0) != 0 ? std::min(std::max(CamIndexOfId(g_camIds, CfgStr("mouthcamid", ""), CfgInt("mouthcam", -1)) + 1, 0), (int)g_cams.size()) : 0);
   SetText(ID_MOUTHFPS, std::to_wstring(CfgInt("mouthfps", 60)));
   SetSel(ID_MOUTHBACK, CfgInt("mouthbackend", 0) == 1 ? 1 : 0);
   SetSel(ID_MOUTHROT, std::min(std::max(CfgInt("mouthrot", 0), 0), 5));
@@ -836,12 +874,18 @@ bool ParseMm(int id, double lo, double hi, double* out) {   // millimètres sais
 }
 
 // Lit les champs et écrit ar6dof_config.txt (les clés inconnues sont conservées).
+// Écrit dans g_cfg le numéro, l'identité et le nom de la caméra d'un choix (active = faux : aucune caméra pour ce choix).
+void WriteSlot(const SlotDef& d, bool active) {
+  const int e = active ? SlotEntry(d) : -1;
+  g_cfg[d.k] = std::to_string(e < 0 ? (d.none || !active ? -1 : 0) : e);
+  g_cfg[d.kid] = CamIdOfIndex(e);
+  g_cfg[d.kname] = CamNameOfIndex(e);
+}
+
 // Écrit dans g_cfg les réglages de la caméra du passthrough (w : largeur d'UNE caméra si two).
 void WriteCameraKeys(int w, int h, int f, bool two) {
-  g_cfg["cam"] = std::to_string(std::max(0, GetSel(ID_CAM)));
-  g_cfg["camR"] = two ? std::to_string(std::max(0, GetSel(ID_CAMR))) : std::string("-1");
-  g_cfg["camid"] = CamIdOfIndex(GetSel(ID_CAM));   // identité USB : ar6dof_probe retrouve le bon numéro même si Windows a renuméroté les caméras
-  g_cfg["camRid"] = two ? CamIdOfIndex(GetSel(ID_CAMR)) : std::string();
+  WriteSlot(kSlots[0], true);   // identité USB + nom : ar6dof_probe retrouve le bon numéro même si Windows a renuméroté les caméras
+  WriteSlot(kSlots[1], two);
   g_cfg["width"] = std::to_string(two ? w * 2 : w);   // toujours la largeur TOTALE de l'image gauche|droite
   g_cfg["height"] = std::to_string(h);
   g_cfg["fps"] = std::to_string(f);
@@ -851,21 +895,21 @@ void WriteCameraKeys(int w, int h, int f, bool two) {
 
 // Écrit dans g_cfg les réglages des caméras des yeux et de la bouche (caméra, mode, sens, cadence, pilote).
 void WriteTrackerKeys(int efps, int mfps) {
-  g_cfg["eye"] = GetSel(ID_EYEUSE) > 0 ? "1" : "0";
-  g_cfg["eyeuse"] = std::to_string(std::max(0, GetSel(ID_EYEUSE)));
+  const bool both = IsChecked(ID_EYEBOTH) && GetSel(ID_EYEL) > 0;                       // une caméra pour les deux yeux
+  const bool anyEye = GetSel(ID_EYEL) > 0 || (!IsChecked(ID_EYEBOTH) && GetSel(ID_EYER) > 0);   // un seul œil : l'autre combo reste sur « Aucune »
+  const int eyeUse = both ? 1 : anyEye ? 2 : 0;
+  g_cfg["eye"] = eyeUse > 0 ? "1" : "0";
+  g_cfg["eyeuse"] = std::to_string(eyeUse);
   g_cfg["eyeswap"] = IsChecked(ID_EYESWAP) ? "1" : "0";
-  g_cfg["eyecamL"] = std::to_string(GetSel(ID_EYEL) - 1);
-  g_cfg["eyecamR"] = std::to_string(GetSel(ID_EYER) - 1);
-  g_cfg["eyecamLid"] = CamIdOfIndex(GetSel(ID_EYEL) - 1);
-  g_cfg["eyecamRid"] = GetSel(ID_EYEUSE) == 2 ? CamIdOfIndex(GetSel(ID_EYER) - 1) : std::string();
+  WriteSlot(kSlots[2], eyeUse > 0);
+  WriteSlot(kSlots[3], eyeUse == 2);
   g_cfg["eyefps"] = std::to_string(efps);
   g_cfg["eyebackend"] = std::to_string(GetSel(ID_EYEBACK) == 1 ? 1 : 0);
   g_cfg["eyerotL"] = std::to_string(std::max(0, GetSel(ID_EYELROT)));
   g_cfg["eyerotR"] = std::to_string(std::max(0, GetSel(ID_EYERROT)));
   SaveModeSlot(g_eyeMode, "eyew", "eyeh", "eyecamfps", "eyefourcc");
   g_cfg["mouth"] = GetSel(ID_MOUTHCAM) > 0 ? "1" : "0";
-  g_cfg["mouthcam"] = std::to_string(GetSel(ID_MOUTHCAM) - 1);
-  g_cfg["mouthcamid"] = CamIdOfIndex(GetSel(ID_MOUTHCAM) - 1);
+  WriteSlot(kSlots[4], true);
   g_cfg["mouthfps"] = std::to_string(mfps);
   g_cfg["mouthbackend"] = std::to_string(GetSel(ID_MOUTHBACK) == 1 ? 1 : 0);
   g_cfg["mouthrot"] = std::to_string(std::max(0, GetSel(ID_MOUTHROT)));
@@ -1060,9 +1104,9 @@ void FillRound(HDC dc, RECT r, int rad, COLORREF fill, COLORREF line, bool outli
   if (outline) DeleteObject(p);
 }
 
-const wchar_t* kNavFr[kNavCount] = {L"Caméra", L"Calibration", L"Capteurs", L"Unity", L"Face tracking", L"Suivi", L"Journal", L"Avancé", L"Aide"};
-const wchar_t* kNavEn[kNavCount] = {L"Camera", L"Calibration", L"Sensors", L"Unity", L"Face tracking", L"Tracking", L"Log", L"Advanced", L"Help"};
-const wchar_t* kNavIcon[kNavCount] = {L"\xE722", L"\xE80A", L"\xE9D9", L"\xE71B", L"\xE7B3", L"\xE768", L"\xE8A5", L"\xE713", L"\xE897"};   // Segoe Fluent Icons : appareil photo, capteur, lien, œil, lecture, réglages
+const wchar_t* kNavFr[kNavCount] = {L"Tracking casque", L"Calibration", L"Capteurs", L"Unity", L"Face tracking", L"Suivi", L"Journal", L"Avancé"};
+const wchar_t* kNavEn[kNavCount] = {L"Headset tracking", L"Calibration", L"Sensors", L"Unity", L"Face tracking", L"Tracking", L"Log", L"Advanced"};
+const wchar_t* kNavIcon[kNavCount] = {L"\xE722", L"\xE80A", L"\xE9D9", L"\xE71B", L"\xE7B3", L"\xE768", L"\xE8A5", L"\xE713"};   // Segoe Fluent Icons : appareil photo, capteur, lien, œil, lecture, réglages
 
 // Fond de la fenêtre : titre de l'application, titre de la page et cartes de la page affichée.
 void PaintChrome(HDC dc) {
@@ -1070,7 +1114,7 @@ void PaintChrome(HDC dc) {
   SelectObject(dc, g_fontBig);
   SetTextColor(dc, g_pal.text);
   RECT r = {S(24), S(18), S(190), S(52)};
-  DrawTextW(dc, L"AR6DoF", -1, &r, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
+  DrawTextW(dc, L"SnepEye", -1, &r, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
   r = {S(224), S(14), S(916), S(52)};
   DrawTextW(dc, Tr(kNavFr[g_page], kNavEn[g_page]), -1, &r, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
   for (const auto& c : g_cards) {
@@ -1081,6 +1125,29 @@ void PaintChrome(HDC dc) {
     RECT tr = {S(c.x + 20), S(c.y + 10), S(c.x + c.w - 20), S(c.y + 38)};
     DrawTextW(dc, Tr(c.fr, c.en), -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
   }
+}
+
+// Combos de caméra (CBS_OWNERDRAWFIXED) : une caméra mémorisée mais débranchée (donnée d'élément = 1) est écrite en grisé.
+void DrawCamCombo(const DRAWITEMSTRUCT* d) {
+  HDC dc = d->hDC;
+  if ((int)d->itemID < 0) { FillRect(dc, &d->rcItem, g_brField); return; }
+  const bool edit = (d->itemState & ODS_COMBOBOXEDIT) != 0;
+  const bool sel = (d->itemState & ODS_SELECTED) != 0 && !edit;
+  const bool dis = (d->itemState & ODS_DISABLED) != 0;
+  const bool missing = SendMessageW(d->hwndItem, CB_GETITEMDATA, d->itemID, 0) == 1;
+  HBRUSH br = CreateSolidBrush(sel ? g_accent : g_pal.field);
+  FillRect(dc, &d->rcItem, br);
+  DeleteObject(br);
+  const int n = (int)SendMessageW(d->hwndItem, CB_GETLBTEXTLEN, d->itemID, 0);
+  std::wstring t(n > 0 ? (size_t)n + 1 : 1, L'\0');
+  if (n > 0) SendMessageW(d->hwndItem, CB_GETLBTEXT, d->itemID, (LPARAM)&t[0]);
+  SetBkMode(dc, TRANSPARENT);
+  SetTextColor(dc, sel ? RGB(255, 255, 255) : (dis || missing) ? g_pal.dim : g_pal.text);
+  RECT tr = d->rcItem;
+  tr.left += S(6);
+  tr.right -= S(4);
+  SelectObject(dc, g_font);
+  DrawTextW(dc, t.c_str(), -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
 
 // Dessin des contrôles BS_OWNERDRAW : navigation, cases à cocher, bouton principal.
@@ -1173,7 +1240,6 @@ void ShowPage(int p) {
   g_page = std::min(std::max(p, 0), kNavCount - 1);
   for (const auto& pc : g_pageCtl) ShowWindow(pc.first, (pc.second < 0 || pc.second == g_page) ? SW_SHOW : SW_HIDE);
   if (g_page == PG_CALIB) CalApplyStep();
-  if (g_page == PG_HELP) g_helpStart = GetTickCount();   // l'animation repart du début
   RedrawWindow(g_wnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
@@ -1518,7 +1584,55 @@ void OnFastTick() {
   PollPreview(want);
 }
 
+// Glisser-déposer d'une tuile du Face tracking sur une autre : échange les caméras (et leur sens de montage, qui suit la caméra).
+// Tuiles : 0 = œil gauche, 1 = œil droit, 2 = bouche. Avec « une caméra pour les 2 yeux », glisser un œil sur l'autre inverse les deux moitiés (case « Échanger G / D »).
+void SwapFaceTiles(int a, int b) {
+  if (a == b || a < 0 || b < 0 || a > 2 || b > 2) return;
+  if (IsChecked(ID_EYEBOTH)) {
+    if (a == 1) a = 0;
+    if (b == 1) b = 0;
+    if (a == b) { SetChecked(ID_EYESWAP, !IsChecked(ID_EYESWAP)); ApplyLiveConfig(); return; }
+  }
+  static const int kCombo[3] = {ID_EYEL, ID_EYER, ID_MOUTHCAM}, kRot[3] = {ID_EYELROT, ID_EYERROT, ID_MOUTHROT};
+  const int ca = GetSel(kCombo[a]), cb = GetSel(kCombo[b]), ra = GetSel(kRot[a]), rb = GetSel(kRot[b]);
+  const bool prevLoading = g_loading;
+  g_loading = true;
+  SetSel(kCombo[a], cb);
+  SetSel(kCombo[b], ca);
+  SetSel(kRot[a], rb);
+  SetSel(kRot[b], ra);
+  g_loading = prevLoading;
+  UpdateEyeEnable();
+  UpdateMouthEnable();
+  g_eyeMode.stale = g_mouthMode.stale = true;
+  RebuildEyeModes();
+  RebuildMouthModes();
+  ApplyLiveConfig();
+}
+
+int g_dragFrom = -1, g_dragTo = -1;   // glisser-déposer sur l'aperçu des 3 flux
+int FaceTileAt(HWND h, LPARAM l) {
+  RECT rc;
+  GetClientRect(h, &rc);
+  if (rc.right <= 0) return -1;
+  return std::min(2, std::max(0, (int)((short)LOWORD(l) * 3 / rc.right)));
+}
+
 LRESULT CALLBACK PvProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+  if ((int)GetWindowLongPtrW(h, GWLP_USERDATA) == 6) {
+    if (m == WM_LBUTTONDOWN) { g_dragFrom = g_dragTo = FaceTileAt(h, l); SetCapture(h); InvalidateRect(h, nullptr, FALSE); return 0; }
+    if (m == WM_MOUSEMOVE && g_dragFrom >= 0) { const int t = FaceTileAt(h, l); if (t != g_dragTo) { g_dragTo = t; InvalidateRect(h, nullptr, FALSE); } return 0; }
+    if (m == WM_LBUTTONUP && g_dragFrom >= 0) {
+      const int from = g_dragFrom, to = FaceTileAt(h, l);
+      g_dragFrom = g_dragTo = -1;
+      ReleaseCapture();
+      InvalidateRect(h, nullptr, FALSE);
+      SwapFaceTiles(from, to);
+      return 0;
+    }
+    if (m == WM_CAPTURECHANGED) { g_dragFrom = g_dragTo = -1; }
+    if (m == WM_SETCURSOR) { SetCursor(LoadCursorW(nullptr, IDC_HAND)); return TRUE; }
+  }
   if (m == WM_ERASEBKGND) return 1;
   if (m == WM_PAINT) {
     PAINTSTRUCT ps;
@@ -1537,7 +1651,35 @@ LRESULT CALLBACK PvProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       bi.bmiHeader.biCompression = BI_RGB;
       SetStretchBltMode(dc, HALFTONE);
       SetBrushOrgEx(dc, 0, 0, nullptr);
-      StretchDIBits(dc, 0, 0, rc.right, rc.bottom, 0, 0, kPvW, kPvH, g_pvBuf.data(), &bi, DIB_RGB_COLORS, SRCCOPY);
+      if (src == 6) {   // les 3 flux forment une image 4:1 centrée dans le tampon 800x300 : on retire les bandes sombres du haut et du bas
+        const int sh = kPvW / 4, sy = (kPvH - sh) / 2;
+        StretchDIBits(dc, 0, 0, rc.right, rc.bottom, 0, sy, kPvW, sh, g_pvBuf.data(), &bi, DIB_RGB_COLORS, SRCCOPY);
+      } else {
+        StretchDIBits(dc, 0, 0, rc.right, rc.bottom, 0, 0, kPvW, kPvH, g_pvBuf.data(), &bi, DIB_RGB_COLORS, SRCCOPY);
+      }
+      if (src == 6) {   // glisser-déposer : tuile source assombrie, tuile cible entourée ; sinon un petit rappel
+        SetBkMode(dc, TRANSPARENT);
+        SelectObject(dc, g_font);
+        if (g_dragFrom >= 0) {
+          const int tw = rc.right / 3;
+          HBRUSH ab = CreateSolidBrush(g_accent);
+          for (int k = 0; k < 3; k++) {
+            RECT tr = {tw * g_dragFrom + k, k, tw * (g_dragFrom + 1) - k, rc.bottom - k};
+            FrameRect(dc, &tr, ab);
+          }
+          if (g_dragTo >= 0 && g_dragTo != g_dragFrom)
+            for (int k = 0; k < 4; k++) {
+              RECT tr = {tw * g_dragTo + k, k, tw * (g_dragTo + 1) - k, rc.bottom - k};
+              FrameRect(dc, &tr, ab);
+            }
+          DeleteObject(ab);
+        } else {
+          RECT hr = {S(6), rc.bottom - S(20), rc.right - S(6), rc.bottom - S(2)};
+          SetTextColor(dc, RGB(190, 190, 190));
+          DrawTextW(dc, Tr(L"glisse une tuile sur une autre pour échanger les caméras", L"drag a tile onto another to swap the cameras"), -1, &hr,
+                    DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_NOPREFIX);
+        }
+      }
     } else {
       HBRUSH b = CreateSolidBrush(RGB(22, 22, 22));
       FillRect(dc, &rc, b);
@@ -1678,9 +1820,9 @@ void StartEyeCal() {
   if (g_cal.active) return;
   int fov = 60;
   if (!ReadInt(ID_EYE_FOV, 10, 150, L"Champ de vision de l'écran", L"Screen field of view", &fov)) return;
-  if (GetSel(ID_EYEUSE) <= 0 || GetSel(ID_EYEL) <= 0 || (GetSel(ID_EYEUSE) == 2 && GetSel(ID_EYER) <= 0)) {
-    MessageBoxW(g_wnd, Tr(L"Choisis l'usage des caméras d'yeux (une ou deux caméras) puis la ou les caméras elles-mêmes.",
-                          L"Pick how the eye cameras are used (one or two cameras), then the camera(s) themselves."),
+  if (GetSel(ID_EYEL) <= 0 && (IsChecked(ID_EYEBOTH) || GetSel(ID_EYER) <= 0)) {
+    MessageBoxW(g_wnd, Tr(L"Choisis au moins une caméra d'œil (laisse « Aucune » sur l'autre pour ne suivre qu'un œil).",
+                          L"Pick at least one eye camera (leave the other on “None” to track a single eye)."),
                 Tr(L"Étalonnage des yeux", L"Eye calibration"), MB_OK | MB_ICONINFORMATION);
     return;
   }
@@ -2349,7 +2491,7 @@ void UpdateState() {
 
 void ApplyLanguage() {
   for (const auto& l : g_loc) SetTextIfChanged(l.h, Tr(l.fr, l.en));
-  SetWindowTextW(g_wnd, Tr(L"AR6DoF — Centre de contrôle", L"AR6DoF — Control center"));
+  SetWindowTextW(g_wnd, Tr(L"SnepEye Config — Centre de contrôle", L"SnepEye Config — Control center"));
   g_loading = true;
   FillCamTypes();
   FillModes();
@@ -2357,7 +2499,6 @@ void ApplyLanguage() {
   FillTrackModes(ID_TRACKMODE);
   FillBackends(ID_EYEBACK);
   FillBackends(ID_MOUTHBACK);
-  FillEyeUse(ID_EYEUSE);
   FillOrient(ID_EYELROT);
   FillOrient(ID_EYERROT);
   FillOrient(ID_MOUTHROT);
@@ -2442,6 +2583,9 @@ LRESULT CALLBACK HelpProc(HWND h, UINT m, WPARAM w, LPARAM l) {
   switch (m) {
     case WM_ERASEBKGND:
       return 1;
+    case WM_DESTROY:
+      if (h == g_helpWnd) g_helpWnd = nullptr;
+      break;
     case WM_PAINT: {
       PAINTSTRUCT ps;
       HDC dc = BeginPaint(h, &ps);
@@ -2503,6 +2647,25 @@ LRESULT CALLBACK HelpProc(HWND h, UINT m, WPARAM w, LPARAM l) {
   return DefWindowProcW(h, m, w, l);
 }
 
+// Aide d'une étape : petite fenêtre (non modale) qui montre la diapositive `slide`. On peut feuilleter les autres diapositives ; la page et son état ne changent pas.
+void ShowHelp(int slide) {
+  g_helpSlide = std::min(std::max(slide, 0), helpdraw::kSlides - 1);
+  g_helpStart = GetTickCount();
+  if (g_helpWnd && IsWindow(g_helpWnd)) {
+    InvalidateRect(g_helpWnd, nullptr, FALSE);
+    SetForegroundWindow(g_helpWnd);
+    return;
+  }
+  const DWORD st = WS_POPUP | WS_CAPTION | WS_SYSMENU;
+  RECT r = {0, 0, S(692), S(612)};
+  AdjustWindowRectEx(&r, st, FALSE, 0);
+  RECT wr;
+  GetWindowRect(g_wnd, &wr);
+  const int w = r.right - r.left, h = r.bottom - r.top;
+  const int x = std::max(0, (int)(wr.left + ((wr.right - wr.left) - w) / 2)), y = std::max(0, (int)(wr.top + ((wr.bottom - wr.top) - h) / 2));
+  g_helpWnd = CreateWindowExW(0, L"AR6Help", Tr(L"Aide — SnepEye Config", L"Help — SnepEye Config"), st | WS_VISIBLE, x, y, w, h, g_wnd, nullptr, GetModuleHandleW(nullptr), nullptr);
+}
+
 void CreateControls() {
   // Disposition : navigation à gauche (x 0..204), page à droite (cartes de x 224 à 916), barre du bas (y 704..738). Contrôles posés à la main, en pixels à 96 ppp.
   const int X = 224, CWd = 692, PAD = 20, C0 = 190, CR = 472;   // x de la carte, largeur, marge gauche, début des champs (relatif), largeur d'un champ plein
@@ -2519,14 +2682,14 @@ void CreateControls() {
 
   // ---- page 0 : Caméra
   g_buildPage = PG_CAM;
-  CardBox(L"Caméra stéréo", L"Stereo camera", X, 62, CWd, 272);
+  CardBox(L"Caméra stéréo", L"Stereo camera", X, 62, CWd, 272, 1);
   Label(L"Type", L"Type", X + PAD, 100, 160);
   Combo(X + C0, 96, CR, ID_CAMTYPE);
   g_lblCam = Label(L"Caméra", L"Camera", X + PAD, 138, 160);
-  Combo(X + C0, 134, CR - 90, ID_CAM);
+  CamCombo(X + C0, 134, CR - 90, ID_CAM);
   Button(L"Actualiser", L"Refresh", X + C0 + CR - 80, 133, 80, 28, ID_CAM_REFRESH);
   Label(L"Caméra droite", L"Right camera", X + PAD, 176, 160);
-  Combo(X + C0, 172, CR - 90, ID_CAMR);
+  CamCombo(X + C0, 172, CR - 90, ID_CAMR);
   Button(L"Actualiser", L"Refresh", X + C0 + CR - 80, 171, 80, 28, ID_CAMR_REFRESH);
   Label(L"Mode", L"Mode", X + PAD, 214, 160);
   Combo(X + C0, 210, CR, ID_MODE);
@@ -2547,7 +2710,7 @@ void CreateControls() {
   Label(L"La caméra n'est ouverte que pendant l'aperçu. Elle est rendue quand tu quittes la page ou démarres le suivi.",
         L"The camera is only opened while the preview is shown. It is released when you leave the page or start tracking.", X + CCX, 440, CCW, 100);
 
-  CardBox(L"Calibration de la caméra", L"Camera calibration", X, 574, CWd, 122);
+  CardBox(L"Calibration de la caméra", L"Camera calibration", X, 574, CWd, 122, 2);
   Label(L"Dossier", L"Folder", X + PAD, 626, 160);
   Edit(X + C0, 622, CR - 100, ID_CALDIR);
   Button(L"Parcourir…", L"Browse…", X + C0 + CR - 90, 621, 90, 28, ID_CALBROWSE);
@@ -2558,7 +2721,7 @@ void CreateControls() {
   // ---- page 1 : Calibration (étapes : 1 préparation, 2 capture, 4 calcul, 8 résultat, 16 vérification à la règle ; masque de bits = 1 << calview::Step)
   g_buildPage = PG_CALIB;
   g_buildSteps = 1;
-  CardBox(L"1 · Ta mire imprimée", L"1 · Your printed board", X, 62, CWd, 292);
+  CardBox(L"1 · Ta mire imprimée", L"1 · Your printed board", X, 62, CWd, 292, 2);
   Mk(L"AR6CalGfx", nullptr, nullptr, 0, X + PAD, 104, 220, 130, ID_CAL_GFX_EX);
   Mk(L"STATIC", L"Imprime une mire (damier noir et blanc) et colle-la sur une surface PLATE et RIGIDE : carton épais, plaque, vitre. Compte les CARREAUX, pas les coins : sur l'exemple, 10 en largeur et 7 en hauteur. "
                 L"Imprime à 100 % (pas « ajuster à la page »), puis mesure à la règle la largeur de TOUTE la grille : c'est elle qui donne l'échelle en millimètres.",
@@ -2576,7 +2739,7 @@ void CreateControls() {
   Edit(X + C0, 320, 90, ID_CAL_HINT);
   Label(L"mm  (facultatif, 0 = inconnu : sert à prévenir si le résultat s'en écarte)", L"mm  (optional, 0 = unknown: used to warn if the result differs)", X + C0 + 98, 324, 380);
 
-  CardBox(L"2 · Calibration utilisée et mode caméra", L"2 · Calibration in use and camera mode", X, 366, CWd, 194);
+  CardBox(L"2 · Calibration utilisée et mode caméra", L"2 · Calibration in use and camera mode", X, 366, CWd, 194, 2);
   Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + PAD, 404, CWd - 2 * PAD, 76, ID_CAL_INFO);
   Check(L"Apprendre le zoom du mode automatiquement (avec le gyro de l'IMU)", L"Learn the mode zoom automatically (with the IMU gyro)", X + PAD, 484, CWd - 2 * PAD, ID_CZ_AUTO);
   Label(L"Zoom du mode", L"Mode zoom", X + PAD, 524, 120);
@@ -2585,7 +2748,7 @@ void CreateControls() {
   Button(L"Oublier", L"Forget", X + PAD + 290, 519, 100, 28, ID_CZ_RESET);
   Label(L"1 = rien à corriger · 2 = mode recadré ×2", L"1 = nothing to fix · 2 = mode cropped ×2", X + PAD + 404, 524, 250);
 
-  CardBox(L"3 · Calibrer", L"3 · Calibrate", X, 572, CWd, 122);
+  CardBox(L"3 · Calibrer", L"3 · Calibrate", X, 572, CWd, 122, 2);
   Button(L"▶  Commencer la calibration", L"▶  Start the calibration", X + PAD, 610, 320, 36, ID_CAL_START);
   Button(L"Importer RTAB-Map (converti)", L"Import RTAB-Map (converted)", X + PAD + 332, 610, CWd - 2 * PAD - 332, 36, ID_CAL_IMPORT);
   Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + PAD, 652, CWd - 2 * PAD, 38, ID_CAL_STATUS);
@@ -2636,13 +2799,13 @@ void CreateControls() {
 
   // ---- page 2 : Capteurs
   g_buildPage = PG_SENSORS;
-  CardBox(L"Capteur de mouvement (IMU)", L"Motion sensor (IMU)", X, 62, CWd, 136);
+  CardBox(L"Capteur de mouvement (IMU)", L"Motion sensor (IMU)", X, 62, CWd, 136, 0);
   Label(L"Port série", L"Serial port", X + PAD, 108, 160);
   Combo(X + C0, 104, CR - 90, ID_PORT);
   Button(L"Actualiser", L"Refresh", X + C0 + CR - 80, 103, 80, 28, ID_PORT_REFRESH);
   Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + PAD, 146, CWd - 2 * PAD, 46, ID_IMUSTAT);
 
-  CardBox(L"Montage de l'IMU (une seule fois, sans lancer le suivi)", L"IMU mounting (once, without starting tracking)", X, 206, CWd, 340);
+  CardBox(L"Montage de l'IMU (une seule fois, sans lancer le suivi)", L"IMU mounting (once, without starting tracking)", X, 206, CWd, 340, 0);
   Label(L"Clique sur Calibrer, puis suis les consignes (compte à rebours, un bip à chaque mesure) : d'abord le casque à plat, à l'endroit ; ensuite incliné d'environ 30° vers l'AVANT (comme pour regarder tes pieds). Chaque pose est mesurée sur 1 s. Contrôle ensuite avec le modèle : il doit pencher comme ton casque.",
         L"Click Calibrate, then follow the prompts (countdown, a beep at each measurement): first the headset flat and the right way up, then tilted about 30 degrees FORWARD (as if looking at your feet). Each pose is averaged over 1 s. Then check with the model: it must tilt like your headset.", X + PAD, 244, CWd - 2 * PAD, 66);
   Mk(L"AR6Preview", nullptr, nullptr, 0, X + PVX, 318, PVW, PVH, ID_PVW_IMU);
@@ -2654,7 +2817,7 @@ void CreateControls() {
 
   // ---- page 2 : Unity
   g_buildPage = PG_UNITY;
-  CardBox(L"Sorties vers Unity", L"Output to Unity", X, 62, CWd, 208);
+  CardBox(L"Sorties vers Unity", L"Output to Unity", X, 62, CWd, 208, 4);
   Label(L"Port UDP", L"UDP port", X + PAD, 100, 160);
   Edit(X + C0, 96, 90, ID_UDP, true);
   Label(L"0 = désactivé", L"0 = off", X + C0 + 102, 100, 200);
@@ -2664,17 +2827,17 @@ void CreateControls() {
 
   // ---- page 3 : Face tracking (yeux + bouche + visage)
   g_buildPage = PG_FACE;
-  CardBox(L"Caméras", L"Cameras", X, 62, CWd, 322);
+  CardBox(L"Caméras", L"Cameras", X, 62, CWd, 322, 3);
   Label(L"Yeux", L"Eyes", X + PAD, 104, 160);
-  Combo(X + C0, 100, 226, ID_EYEUSE);
-  Check(L"Échanger gauche / droite", L"Swap left / right", X + C0 + 234, 100, CR - 234, ID_EYESWAP);
-  Label(L"Œil gauche / les 2", L"Left / both eyes", X + PAD, 142, 170);
-  Combo(X + C0, 138, 226, ID_EYEL);
+  Check(L"Une caméra pour les 2 yeux", L"One camera for both eyes", X + C0, 100, 250, ID_EYEBOTH);
+  Check(L"Échanger G / D", L"Swap L / R", X + C0 + 256, 100, CR - 256, ID_EYESWAP);
+  Label(L"Œil gauche (ou les 2)", L"Left eye (or both)", X + PAD, 142, 170);
+  CamCombo(X + C0, 138, 226, ID_EYEL);
   Combo(X + C0 + 234, 138, 150, ID_EYELROT);
   SendMessageW(H(ID_EYELROT), CB_SETDROPPEDWIDTH, S(200), 0);
   Button(L"Actualiser", L"Refresh", X + C0 + CR - 80, 137, 80, 28, ID_EYEL_REFRESH);
   Label(L"Œil droit", L"Right eye", X + PAD, 178, 160);
-  Combo(X + C0, 174, 226, ID_EYER);
+  CamCombo(X + C0, 174, 226, ID_EYER);
   Combo(X + C0 + 234, 174, 150, ID_EYERROT);
   SendMessageW(H(ID_EYERROT), CB_SETDROPPEDWIDTH, S(200), 0);
   Button(L"Actualiser", L"Refresh", X + C0 + CR - 80, 173, 80, 28, ID_EYER_REFRESH);
@@ -2682,7 +2845,7 @@ void CreateControls() {
   Combo(X + C0, 210, CR, ID_EYEMODE);
   SendMessageW(H(ID_EYEMODE), CB_SETDROPPEDWIDTH, S(CR + 100), 0);   // les entrées « ← meilleure résolution » sont longues
   Label(L"Bouche (caméra)", L"Mouth (camera)", X + PAD, 252, 160);
-  Combo(X + C0, 248, 226, ID_MOUTHCAM);
+  CamCombo(X + C0, 248, 226, ID_MOUTHCAM);
   Combo(X + C0 + 234, 248, 150, ID_MOUTHROT);
   SendMessageW(H(ID_MOUTHROT), CB_SETDROPPEDWIDTH, S(200), 0);
   Button(L"Actualiser", L"Refresh", X + C0 + CR - 80, 247, 80, 28, ID_MOUTH_REFRESH);
@@ -2696,7 +2859,7 @@ void CreateControls() {
   Combo(X + C0 + 210, 324, 130, ID_EYEBACK);
   Combo(X + C0 + 346, 324, 126, ID_MOUTHBACK);
 
-  CardBox(L"Aperçu et apprentissage", L"Preview and learning", X, 394, CWd, 302);
+  CardBox(L"Aperçu et apprentissage", L"Preview and learning", X, 394, CWd, 302, 3);
   Mk(L"AR6Preview", nullptr, nullptr, 0, X + PAD, 430, CWd - 2 * PAD, 163, ID_PVW_EYE);   // les 3 flux côte à côte : œil gauche | œil droit | bouche (source 6)
   {
     const int bw = (CWd - 2 * PAD - 3 * 8) / 4;   // ligne 1 : aperçu + yeux ; ligne 2 : apprentissage du visage + champ de vision
@@ -2716,7 +2879,7 @@ void CreateControls() {
 
   // ---- page 5 : Suivi
   g_buildPage = PG_TRACK;
-  CardBox(L"Suivi 6DoF", L"6DoF tracking", X, 62, CWd, 188);
+  CardBox(L"Suivi 6DoF", L"6DoF tracking", X, 62, CWd, 188, 0);
   Mk(L"BUTTON", L"▶  Démarrer le suivi", L"▶  Start tracking", BS_OWNERDRAW | WS_TABSTOP, X + PAD, 106, 300, 38, ID_START);
   Button(L"Redémarrer le suivi", L"Restart tracking", X + PAD, 158, 208, 34, ID_A_RESTART);
   Button(L"Verrouiller le sol", L"Lock the floor", X + PAD + 218, 158, 208, 34, ID_A_FLOOR);
@@ -2740,12 +2903,12 @@ void CreateControls() {
   Edit(X + C0, 100, 60, ID_THREADS, true);
   Check(L"Laisser tourner quand je ferme cette fenêtre", L"Keep running when I close this window", X + PAD, 144, CWd - 2 * PAD, ID_KEEP);
 
-  CardBox(L"Lecture de la caméra", L"Camera reading", X, 206, CWd, 128);
+  CardBox(L"Lecture de la caméra", L"Camera reading", X, 206, CWd, 128, 0);
   Label(L"Pilote caméra", L"Camera driver", X + PAD, 252, 160);
   Combo(X + C0, 248, CR, ID_BACKEND);
   Check(L"Lecteur direct Media Foundation (moins de latence et de CPU)", L"Direct Media Foundation reader (lower latency and CPU)", X + PAD, 288, CWd - 2 * PAD, ID_MFDIRECT);
 
-  CardBox(L"Mode de suivi", L"Tracking mode", X, 348, CWd, 190);
+  CardBox(L"Mode de suivi", L"Tracking mode", X, 348, CWd, 190, 1);
   Label(L"Suivi avec", L"Track with", X + PAD, 394, 160);
   Combo(X + C0, 390, CR, ID_TRACKMODE);
   Label(L"Profondeur de départ (cm)", L"Starting depth (cm)", X + PAD, 434, 200);
@@ -2753,10 +2916,6 @@ void CreateControls() {
   Mk(L"STATIC", L"Stéréo : la profondeur vient des deux caméras, le suivi est précis et à la bonne échelle. Monocaméra : une seule caméra sert au suivi (moins de calcul) ; la profondeur est mesurée en bougeant la tête, donc l'échelle dépend de la profondeur de départ (distance moyenne des objets de la pièce) et se corrige ensuite dans Unity. Pris en compte au prochain démarrage du suivi.",
      L"Stereo: depth comes from both cameras, tracking is precise and at the right scale. Mono camera: a single camera is used for tracking (less computation); depth is measured by moving your head, so the scale depends on the starting depth (average distance of objects in the room) and is then corrected in Unity. Applied the next time tracking starts.",
      SS_LEFT | SS_NOPREFIX, X + PAD, 470, CWd - 2 * PAD, 62, 0);
-
-  // ---- page 9 : Aide (diagrammes animés, dessinés par HelpProc)
-  g_buildPage = PG_HELP;
-  Mk(L"AR6Help", nullptr, nullptr, 0, X, 62, 692, 612, ID_HELP);
 
   g_buildPage = -1;
 }
@@ -2793,7 +2952,13 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       EndPaint(h, &ps);
       return 0;
     }
+    case WM_MEASUREITEM: {
+      MEASUREITEMSTRUCT* mi = reinterpret_cast<MEASUREITEMSTRUCT*>(l);
+      if (mi->CtlType == ODT_COMBOBOX) { mi->itemHeight = (UINT)S(20); return TRUE; }
+      break;
+    }
     case WM_DRAWITEM:
+      if (reinterpret_cast<const DRAWITEMSTRUCT*>(l)->CtlType == ODT_COMBOBOX) { DrawCamCombo(reinterpret_cast<const DRAWITEMSTRUCT*>(l)); return TRUE; }
       DrawOwner(reinterpret_cast<const DRAWITEMSTRUCT*>(l));
       return TRUE;
     case WM_CTLCOLORSTATIC:
@@ -2820,6 +2985,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_COMMAND: {
       int id = LOWORD(w), code = HIWORD(w);
       if (code == BN_CLICKED && id >= ID_NAV0 && id < ID_NAV0 + kNavCount) { ShowPage(id - ID_NAV0); OnPageChanged(); return 0; }
+      if (code == BN_CLICKED && id >= ID_HELPQ0 && id < ID_HELPQ0 + helpdraw::kSlides) { ShowHelp(id - ID_HELPQ0); return 0; }
       if (code == BN_CLICKED && GetPropW(H(id), L"ischk")) SetChecked(id, !IsChecked(id));   // cases dessinées par nous : on bascule l'état ici
       switch (id) {
         case ID_LANG:
@@ -2838,7 +3004,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
           if (code == CBN_SELCHANGE) ApplyLiveConfig();
           break;
         case ID_EYEL: case ID_EYER:
-          if (code == CBN_SELCHANGE && !g_loading) { g_eyeMode.stale = true; RebuildEyeModes(); ApplyLiveConfig(); }
+          if (code == CBN_SELCHANGE && !g_loading) { UpdateEyeEnable(); g_eyeMode.stale = true; RebuildEyeModes(); ApplyLiveConfig(); }
           break;
         case ID_MOUTHCAM:
           if (code == CBN_SELCHANGE && !g_loading) { UpdateMouthEnable(); g_mouthMode.stale = true; RebuildMouthModes(); ApplyLiveConfig(); }
@@ -2859,8 +3025,8 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case ID_W: case ID_H: case ID_FPS:
           if (code == EN_CHANGE) OnSizeEdited();
           break;
-        case ID_EYEUSE:
-          if (code == CBN_SELCHANGE && !g_loading) { UpdateEyeEnable(); g_eyeMode.stale = true; RebuildEyeModes(); ApplyLiveConfig(); }
+        case ID_EYEBOTH:
+          if (code == BN_CLICKED) { UpdateEyeEnable(); g_eyeMode.stale = true; RebuildEyeModes(); ApplyLiveConfig(); }
           break;
         case ID_EYESWAP:
           if (code == BN_CLICKED) ApplyLiveConfig();
@@ -2971,7 +3137,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       }
       if (w == 2) {   // 15 fois par seconde : ne fait rien tant qu'aucun aperçu n'est demandé
         OnFastTick();
-        if (g_page == PG_HELP) InvalidateRect(H(ID_HELP), nullptr, FALSE);   // animation de l'aide
+        if (g_helpWnd && IsWindow(g_helpWnd)) InvalidateRect(g_helpWnd, nullptr, FALSE);   // animation de l'aide
         if (g_page == PG_CALIB || g_cp.starting) CalPoll();
         if (g_startAfterSvc) { static int n = 0; if (++n % 4 == 0) UpdateState(); }
         return 0;
@@ -3094,7 +3260,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
   const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
   RECT r = {0, 0, S(kClientW), S(kClientH)};
   AdjustWindowRect(&r, style, FALSE);
-  g_wnd = CreateWindowExW(0, wc.lpszClassName, Tr(L"AR6DoF — Centre de contrôle", L"AR6DoF — Control center"), style, CW_USEDEFAULT, CW_USEDEFAULT,
+  g_wnd = CreateWindowExW(0, wc.lpszClassName, Tr(L"SnepEye Config — Centre de contrôle", L"SnepEye Config — Control center"), style, CW_USEDEFAULT, CW_USEDEFAULT,
                           r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
   if (!g_wnd) return 1;
 
@@ -3130,7 +3296,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
   FillTrackModes(ID_TRACKMODE);
   FillBackends(ID_EYEBACK);
   FillBackends(ID_MOUTHBACK);
-  FillEyeUse(ID_EYEUSE);
   FillOrient(ID_EYELROT);
   FillOrient(ID_EYERROT);
   FillOrient(ID_MOUTHROT);
