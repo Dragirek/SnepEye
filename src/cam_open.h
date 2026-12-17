@@ -3,9 +3,12 @@
 // Une camera bon marche (ex. GC0308 : 640x480 YUY2 a 30 i/s) n'annonce pas toujours le mode demande par defaut (MJPG, petite taille, 120 i/s) :
 // l'ouverture reussit mais aucune image n'arrive. On essaie donc plusieurs modes, du plus ambitieux au plus courant, et chaque essai rate
 // est ecrit dans le journal : on voit ce que la camera a refuse et ce qu'elle a finalement donne.
+#include <chrono>
 #include <cstdio>
 #include <functional>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <opencv2/core.hpp>
@@ -52,6 +55,8 @@ inline std::string Describe(const Attempt& a) {
 // Ouvre la camera `index` et attend de vraies images. `pref` : "auto" | "mjpg" | "yuy2" | "none" (reglage fourcc). (w, h, fps) : le mode voulu en premier.
 // `verbose` : ecrire les essais rates (faux pour les tentatives suivantes, afin de ne pas remplir le journal toutes les 3 s).
 // `got` (facultatif) recoit ce que la camera donne vraiment. Vrai si des images arrivent.
+inline std::mutex& OpenGate() { static std::mutex m; return m; }
+
 inline bool OpenBest(cv::VideoCapture& cap, int index, int api, const std::string& pref, int w, int h, int fps,
                      const std::function<void(const std::string&)>& log, const std::string& who, bool verbose, std::string* got) {
   std::vector<Attempt> list;
@@ -68,7 +73,15 @@ inline bool OpenBest(cv::VideoCapture& cap, int index, int api, const std::strin
       if (list[j].fourcc == a.fourcc && list[j].w == a.w && list[j].h == a.h && list[j].fps == a.fps) dup = true;
     if (dup) continue;
     cap.release();
-    if (!cap.open(index, api)) {
+    // Les cameras d'oeil et de bouche s'ouvrent en meme temps sur des fils differents : sur un hub USB partage, plusieurs negociations de bande
+    // passante simultanees peuvent faire decrocher une camera (deconnexion / reconnexion). On ouvre donc une camera a la fois, avec une courte pause.
+    bool opened = false;
+    {
+      std::lock_guard<std::mutex> openGate(OpenGate());
+      opened = cap.open(index, api);
+      if (opened) std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    }
+    if (!opened) {
       if (verbose) log(who + " : impossible d'ouvrir la camera (deja utilisee par une autre application ? verifie aussi le pilote : MSMF ou DirectShow)");
       return false;
     }

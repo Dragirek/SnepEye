@@ -18,10 +18,28 @@
 #include <string>
 #include <vector>
 
+#include "cam_identity.h"
+
+// Une camera : nom affiche + identite stable (lien symbolique Media Foundation, voir cam_identity.h ; vide si Windows ne le donne pas).
+struct CameraInfo {
+  std::string name, id;
+};
+
+inline std::string WideToUtf8(const WCHAR* w) {
+  std::string s;
+  const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+  if (n > 1) {
+    s.assign(n - 1, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w, -1, &s[0], n, nullptr, nullptr);
+  }
+  return s;
+}
+
 // Liste les caméras dans l'ordre de Media Foundation, qui est aussi l'ordre
-// des index d'OpenCV avec le backend CAP_MSMF.
-inline std::vector<std::string> ListCameras() {
-  std::vector<std::string> out;
+// des index d'OpenCV avec le backend CAP_MSMF. Cet ordre change quand une camera USB se reconnecte :
+// l'identite (id) permet de retrouver la meme camera ensuite.
+inline std::vector<CameraInfo> ListCameraInfos() {
+  std::vector<CameraInfo> out;
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   if (FAILED(MFStartup(MF_VERSION))) return out;
 
@@ -33,25 +51,34 @@ inline std::vector<std::string> ListCameras() {
     UINT32 count = 0;
     if (SUCCEEDED(MFEnumDeviceSources(attr, &devs, &count))) {
       for (UINT32 i = 0; i < count; i++) {
-        WCHAR* name = nullptr;
+        CameraInfo ci;
+        ci.name = "(sans nom)";
+        WCHAR* text = nullptr;
         UINT32 len = 0;
-        std::string s = "(sans nom)";
-        if (SUCCEEDED(devs[i]->GetAllocatedString(
-                MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &name, &len))) {
-          int n = WideCharToMultiByte(CP_UTF8, 0, name, -1, nullptr, 0, nullptr, nullptr);
-          if (n > 1) {
-            s.assign(n - 1, '\0');
-            WideCharToMultiByte(CP_UTF8, 0, name, -1, &s[0], n, nullptr, nullptr);
-          }
-          CoTaskMemFree(name);
+        if (SUCCEEDED(devs[i]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &text, &len))) {
+          const std::string s = WideToUtf8(text);
+          if (!s.empty()) ci.name = s;
+          CoTaskMemFree(text);
         }
-        out.push_back(s);
+        text = nullptr;
+        len = 0;
+        if (SUCCEEDED(devs[i]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK, &text, &len))) {
+          ci.id = camid::Normalize(WideToUtf8(text));
+          CoTaskMemFree(text);
+        }
+        out.push_back(ci);
         devs[i]->Release();
       }
       CoTaskMemFree(devs);
     }
     attr->Release();
   }
+  return out;
+}
+
+inline std::vector<std::string> ListCameras() {
+  std::vector<std::string> out;
+  for (const CameraInfo& c : ListCameraInfos()) out.push_back(c.name);
   return out;
 }
 

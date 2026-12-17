@@ -264,6 +264,37 @@ static int SavedInt(const char* key, int def, int lo, int hi) {
   return def;
 }
 
+// Les numeros de camera enregistres peuvent ne plus correspondre : Windows renumerote les cameras quand une camera USB se reconnecte
+// (hub, cable, reinitialisation). L'application enregistre donc aussi l'identite de chaque camera (camid, camRid, eyecamLid, eyecamRid,
+// mouthcamid) ; ici, au demarrage, on retrouve le numero ACTUEL de chaque camera avant de l'ouvrir. Une camera d'oeil / de bouche qui n'est
+// plus branchee est desactivee (jamais remplacee par une autre) ; la camera de passthrough garde son numero et on previent.
+static void ResolveCameraIds() {
+  static const char* kPairs[][2] = {{"cam", "camid"}, {"camR", "camRid"}, {"eyecamL", "eyecamLid"}, {"eyecamR", "eyecamRid"}, {"mouthcam", "mouthcamid"}};
+  bool any = false;
+  for (const auto& p : kPairs) { auto it = g_cfg.find(p[1]); if (it != g_cfg.end() && !it->second.empty()) any = true; }
+  if (!any) return;
+  std::vector<std::string> ids;
+  for (const CameraInfo& c : ListCameraInfos()) ids.push_back(c.id);
+  for (const auto& p : kPairs) {
+    auto it = g_cfg.find(p[1]);
+    if (it == g_cfg.end() || it->second.empty()) continue;
+    const int saved = SavedInt(p[0], -1, -1, 64);
+    bool found = false;
+    const int now = camid::Resolve(ids, it->second, saved, &found);
+    if (found) {
+      if (now != saved) {
+        std::cout << "[camera] " << p[0] << " : la camera a change de numero (" << saved << " -> " << now << ") : numero mis a jour d'apres son identifiant USB\n";
+        g_cfg[p[0]] = std::to_string(now);
+      }
+    } else if (std::strcmp(p[0], "cam") != 0 && std::strcmp(p[0], "camR") != 0) {
+      std::cout << "[camera] " << p[0] << " : camera introuvable (debranchee ou autre port USB ?) : desactivee au lieu d'ouvrir une autre camera\n";
+      g_cfg[p[0]] = "-1";
+    } else {
+      std::cout << "[camera] " << p[0] << " : la camera enregistree n'est pas branchee en ce moment (numero " << saved << " conserve : verifie le choix dans l'application)\n";
+    }
+  }
+}
+
 // La dernière réponse devient la valeur proposée par défaut (touche Entrée) ; avec --auto elle est utilisée sans question.
 static int AskInt(const char* key, const std::string& q, int def, int lo, int hi) {
   const int shown = SavedInt(key, def, lo, hi);
@@ -645,13 +676,23 @@ static void PreviewPump(bool manage) {
   cv::Mat m;
   while (g_run) {
     const int w = ar6pv::Wanted();
+    const bool wantEyes = w == ar6pv::kEyes || w == ar6pv::kFace, wantMouth = w == ar6pv::kMouth || w == ar6pv::kFace;
     if (manage) {
-      if (w == ar6pv::kEyes && !eyeAuto && ar6eye::Running()) { send(eyeCmd, "EYE 1\n"); eyeAuto = true; }
-      if (w != ar6pv::kEyes && eyeAuto) { send(eyeCmd, "EYE 0\n"); eyeAuto = false; }
-      if (w == ar6pv::kMouth && !mouthAuto && ar6mouth::Running()) { send(mouthCmd, "MOUTH 1\n"); mouthAuto = true; }
-      if (w != ar6pv::kMouth && mouthAuto) { send(mouthCmd, "MOUTH 0\n"); mouthAuto = false; }
+      if (wantEyes && !eyeAuto && ar6eye::Running()) { send(eyeCmd, "EYE 1\n"); eyeAuto = true; }
+      if (!wantEyes && eyeAuto) { send(eyeCmd, "EYE 0\n"); eyeAuto = false; }
+      if (wantMouth && !mouthAuto && ar6mouth::Running()) { send(mouthCmd, "MOUTH 1\n"); mouthAuto = true; }
+      if (!wantMouth && mouthAuto) { send(mouthCmd, "MOUTH 0\n"); mouthAuto = false; }
     }
-    if (w == ar6pv::kEyes) {
+    if (w == ar6pv::kFace) {
+      // les 3 flux : oeil gauche | oeil droit (une seule image de 640x240 fournie par le suivi des yeux) | bouche (320x240)
+      cv::Mat eyes(240, 640, CV_8UC3, cv::Scalar(30, 30, 30)), mouth(240, 320, CV_8UC3, cv::Scalar(30, 30, 30)), tmp;
+      if (ar6eye::Running() && ar6eye::GetPreview(&tmp) && !tmp.empty()) cv::resize(tmp, eyes, cv::Size(640, 240), 0, 0, cv::INTER_AREA);
+      else cv::putText(eyes, "yeux : desactives ou non configures", cv::Point(20, 120), cv::FONT_HERSHEY_SIMPLEX, 0.55, cv::Scalar(160, 160, 160), 1, cv::LINE_AA);
+      if (ar6mouth::Running() && ar6mouth::GetPreview(&tmp) && !tmp.empty()) cv::resize(tmp, mouth, cv::Size(320, 240), 0, 0, cv::INTER_AREA);
+      else cv::putText(mouth, "bouche : pas de camera", cv::Point(20, 120), cv::FONT_HERSHEY_SIMPLEX, 0.55, cv::Scalar(160, 160, 160), 1, cv::LINE_AA);
+      cv::hconcat(eyes, mouth, m);
+      ar6pv::Shared().Publish(m);
+    } else if (w == ar6pv::kEyes) {
       if (ar6eye::Running() && ar6eye::GetPreview(&m)) ar6pv::Shared().Publish(m);
       else ar6pv::Shared().PublishText("eye tracking non configure : choisis les cameras d'oeil");
     } else if (w == ar6pv::kMouth) {
@@ -671,7 +712,7 @@ static void PreviewPump(bool manage) {
         ar6pv::Shared().PublishText("IMU non selectionnee");
       }
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds((w == ar6pv::kEyes || w == ar6pv::kMouth || w == ar6pv::kImu || w == ar6pv::kTrack) ? 40 : 200));
+    std::this_thread::sleep_for(std::chrono::milliseconds((w == ar6pv::kEyes || w == ar6pv::kMouth || w == ar6pv::kFace || w == ar6pv::kImu || w == ar6pv::kTrack) ? 40 : 200));
   }
   if (eyeAuto) send(eyeCmd, "EYE 0\n");
   if (mouthAuto) send(mouthCmd, "MOUTH 0\n");
@@ -752,6 +793,7 @@ static int RunServices() {
     std::cout << "IMU : aucun port choisi (page Capteurs de l'application)\n";
   }
   struct Stop { ~Stop() { ar6eye::Stop(); ar6mouth::Stop(); } } stopAll;
+  ResolveCameraIds();
   const int ncam = (int)ListCameras().size();
   const int ci = SavedInt("cam", 0, 0, 64), ciR = SavedInt("camR", -1, -1, 64);
   int eL = SavedInt("eyecamL", -1, -1, 64), eR = SavedInt("eyecamR", -1, -1, 64);
@@ -872,6 +914,7 @@ int main(int argc, char** argv) {
   // plusieurs dizaines de secondes.
   _putenv_s("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0");
 
+  ResolveCameraIds();
   std::cout << "=== ar6dof_probe ===\n\nCameras :\n";
   auto cams = ListCameras();
   if (cams.empty()) { std::cout << "  aucune camera trouvee\n"; return 1; }

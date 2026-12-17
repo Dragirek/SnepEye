@@ -44,7 +44,7 @@ namespace AR6DoF
         }
 
         // ---- l'ecran est lie a la fenetre du menu, comme le jeu 3D l'est a la sienne : il est pose au-dessus, le deplacer (la fenetre ou l'ecran au laser) deplace l'ensemble
-        const float Gap = 0.03f;
+        new const float Gap = 0.03f;
         Ar6dofDvdScreen lastSc;
         Vector3 lastWinPos;
         Quaternion lastWinRot;
