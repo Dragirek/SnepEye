@@ -211,13 +211,13 @@ inline std::vector<View> SelectViews(const std::vector<View>& vs, size_t maxN) {
     used[cur] = 1;
     out.push_back(vs[cur]);
     size_t nxt = cur;
-    double far = -1;
+    double farD = -1;
     for (size_t i = 0; i < vs.size(); i++) {
       if (used[i]) continue;
       dmin[i] = std::min(dmin[i], FeatDistance(vs[i].f, vs[cur].f));
-      if (dmin[i] > far) { far = dmin[i]; nxt = i; }
+      if (dmin[i] > farD) { farD = dmin[i]; nxt = i; }
     }
-    if (far < 0) break;
+    if (farD < 0) break;
     cur = nxt;
   }
   return out;

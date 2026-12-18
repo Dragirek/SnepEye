@@ -2,6 +2,9 @@
 
 Les versions les plus récentes sont en haut. Le mode d'emploi et la description actuelle des fonctions sont dans `README.md` et `unity/README_UNITY.md`.
 
+## v103 : correctif de compilation
+- `ar6dof_probe` ne compilait pas en v102 : `far` est une macro de `windows.h` (variable renommée dans `src/calib_session.h`). L'exe SnepEye et ar6dof_audio compilaient déjà.
+
 ## v102 : défilement dans l'exe, calibration à la RTAB-Map, Rubik's Cube à la main, bouton de taille
 - **SnepEye Config** : chaque page **défile** (molette, glissière à droite) quand elle est plus longue que la fenêtre ; le titre et la barre « Enregistrer » restent fixes. La molette sur une liste fermée fait défiler la page au lieu de changer la caméra.
 - **Étalonnage des yeux / de la bouche : retirés de l'exe** (le menu n'est pas visible dans le casque) ; ils se font uniquement dans Unity (Appareils). La page Visage garde l'aperçu des 3 flux.
