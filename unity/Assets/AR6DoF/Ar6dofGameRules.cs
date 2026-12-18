@@ -44,6 +44,13 @@ namespace AR6DoF
                           D(2, "Une colonne", "O Xg .", "O Xg .", ". Xg O"))
                     };
 
+                case "rubik":
+                    return new[]
+                    {
+                        P("Utilisation", "Melanger, tourner, resoudre",
+                          "Melanger fait 20 tours au hasard. Les boutons U D L R F B tournent une face dans le sens des aiguilles d'une montre (U haut, D bas, L gauche, R droite, F devant, B derriere) ; avec une apostrophe, dans l'autre sens. Resoudre calcule une solution d'environ 25 mouvements et la joue sous tes yeux : Pause la fige n'importe quand (meme en plein tour), Reprendre repart, Stop l'arrete. Le curseur regle la vitesse, et les compteurs donnent le nombre de mouvements joues par toi, par le melange et par le solveur. Le patron a plat montre les six faces, vues de l'exterieur.")
+                    };
+
                 case "dice":
                     return new[]
                     {
@@ -137,7 +144,7 @@ namespace AR6DoF
         /// <summary>Toutes les cles de traduction utilisees (pour verification).</summary>
         public static IEnumerable<string> AllKeys()
         {
-            foreach (var id in new[] { "tictactoe", "dice", "slots", "battleship", "chess", "checkers", "connect4", "mines" })
+            foreach (var id in new[] { "tictactoe", "dice", "slots", "battleship", "chess", "checkers", "connect4", "mines", "rubik" })
             {
                 var pages = For(id);
                 if (pages == null) continue;

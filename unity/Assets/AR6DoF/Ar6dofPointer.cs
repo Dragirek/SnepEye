@@ -73,6 +73,12 @@ namespace AR6DoF
         readonly List<RaycastResult> results = new List<RaycastResult>();
         GameObject uiHover, uiPressL, uiPressR;
         Camera eventCam;
+        // visée par les yeux
+        Transform gazeDot;
+        GameObject dwellUi;
+        IAr6dofPointerTarget dwellTarget;
+        float dwellTime;
+        bool dwellFired;
         PointerEventData uiData;
         RaycastResult uiRes, pressRes;   // le résultat du raycast garde le GraphicRaycaster : c'est lui qui donne la caméra (pressEventCamera est en lecture seule)
 
@@ -127,25 +133,50 @@ namespace AR6DoF
         void Update()
         {
             if (head == null && passthrough != null) head = passthrough.HeadView;
-            if (remote == null || head == null || laser == null) return;
-            if (!remote.TryGetPointDirection(out Vector3 dRaw)) { laser.enabled = false; ReleaseAll(); return; }
+            if (head == null || laser == null) return;
 
-            bool left = remote.Left, right = remote.Right;
+            // Visée par les yeux (option des réglages, yeux étalonnés) : le regard remplace la direction de la télécommande ; ses boutons gauche / droit servent toujours à cliquer.
+            bool gaze = false;
+            Vector3 dRaw = Vector3.forward;
+            bool blinkHold = false;
+            if (Ar6dofSettings.Current.gazeAim)
+            {
+                var et = Ar6dofEyeTracker.Instance;
+                if (et != null && et.Enabled && et.Receiving)
+                {
+                    var gz = et.Gaze;
+                    if (gz.valid && gz.calibrated)
+                    {
+                        gaze = true;
+                        blinkHold = gz.blinkL && gz.blinkR;   // yeux fermés : le point reste où il était
+                        dRaw = head.rotation * et.GazeDirectionLocal;
+                    }
+                }
+            }
+            if (!gaze && (remote == null || !remote.TryGetPointDirection(out dRaw))) { laser.enabled = false; SetGazeDot(false, Vector3.zero, 1f); ReleaseAll(); return; }
+
+            bool left = remote != null && remote.Left, right = remote != null && remote.Right;
             Vector3 headFwd = head.forward; headFwd.y = 0f;
             if (headFwd.sqrMagnitude < 1e-4f) headFwd = Vector3.forward;
 
             // Recentrage : le cap de la télécommande est arbitraire. Au premier contact, ou en maintenant les 2 boutons.
             bothHeld = (left && right) ? bothHeld + Time.unscaledDeltaTime : 0f;
-            if (!firstRecenterDone || bothHeld > recenterHoldSeconds)
+            if (!gaze && (!firstRecenterDone || bothHeld > recenterHoldSeconds))
             {
                 Vector3 flat = new Vector3(dRaw.x, 0f, dRaw.z);
                 if (flat.sqrMagnitude > 0.05f) { yawOffset = Yaw(headFwd) - Yaw(flat); firstRecenterDone = true; }
                 bothHeld = -999f;   // un seul recentrage par appui
             }
 
-            Vector3 d = Quaternion.Euler(0f, yawOffset, 0f) * dRaw;
+            Vector3 d = gaze ? dRaw : Quaternion.Euler(0f, yawOffset, 0f) * dRaw;
             // Lissage adaptatif (type "One Euro") : stable à l'arrêt, sans retard en mouvement rapide
-            if (!haveDir || !extraSmoothing) { dirSmooth = d; haveDir = true; }
+            if (!haveDir) { dirSmooth = d; haveDir = true; }
+            else if (gaze)
+            {
+                // le regard tremble : lissage doux (le point suit sans à-coups), figé pendant un clignement
+                if (!blinkHold) dirSmooth = Vector3.Slerp(dirSmooth, d, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 14f)).normalized;
+            }
+            else if (!extraSmoothing) { dirSmooth = d; }
             else
             {
                 float dt = Mathf.Max(1e-4f, Time.unscaledDeltaTime);
@@ -162,8 +193,8 @@ namespace AR6DoF
 
             // boutons : appuis / relâchements depuis la dernière image (aucun appui court n'est perdu)
             int dl, ul, dr, ur;
-            remote.ConsumeEdges(0, out dl, out ul);
-            remote.ConsumeEdges(1, out dr, out ur);
+            dl = ul = dr = ur = 0;
+            if (remote != null) { remote.ConsumeEdges(0, out dl, out ul); remote.ConsumeEdges(1, out dr, out ur); }
             bool wantDownL = dl > 0 || (left && !heldL);
             bool wantDownR = dr > 0 || (right && !heldR);
 
@@ -185,6 +216,7 @@ namespace AR6DoF
             Vector3 off = originOffset;
             if (gs.rayOrigin == 1) off.x = -off.x;                          // main gauche
             else if (gs.rayOrigin == 2) off = new Vector3(0f, -0.06f, 0.12f);   // entre les yeux, juste devant
+            if (gaze) off = new Vector3(0f, -0.02f, 0.1f);                     // le regard part des yeux
             Vector3 origin = head.position + Quaternion.Euler(0f, Yaw(headFwd), 0f) * off;
             var ray = new Ray(origin, aim);
             LastRay = ray;
@@ -193,9 +225,12 @@ namespace AR6DoF
             eventCam = ec;
             Hit hit = Resolve(ray, ec);
 
-            laser.enabled = gs.rayShow;
+            bool onSomething = hit.ui != null || hit.blocked || hit.target != null;
             Vector3 end = (hit.ui != null || hit.blocked) ? hit.uiPoint : (hit.target != null ? hit.point : origin + aim * 2f);
-            if (gs.rayShow)
+            // Visée par les yeux : pas de trait ; un point seulement quand le regard est sur un menu ou un objet Unity, jamais devant le passthrough (les gens ne sont pas gênés).
+            laser.enabled = gs.rayShow && !gaze;
+            SetGazeDot(gaze && onSomething, end, Mathf.Max(0.3f, Vector3.Distance(origin, end)));
+            if (gs.rayShow && !gaze)
             {
                 laser.SetPosition(0, origin);
                 laser.SetPosition(1, end);
@@ -210,6 +245,16 @@ namespace AR6DoF
             }
             if (hovered != null) hovered.OnPointerHover(hit.point);
             UiHover(hit.ui);
+
+            // ---- clic en fixant (visée par les yeux, option : 0 = désactivé) ----
+            float dwell = gaze ? Ar6dofSettings.Current.gazeDwell : 0f;
+            if (dwell > 0.05f && onSomething && !blinkHold)
+            {
+                if (hit.ui == dwellUi && hit.target == dwellTarget) dwellTime += Time.unscaledDeltaTime;
+                else { dwellUi = hit.ui; dwellTarget = hit.target; dwellTime = 0f; dwellFired = false; }
+                if (!dwellFired && dwellTime >= dwell && !heldL) { dwellFired = true; wantDownL = true; }   // un clic gauche, une seule fois par cible regardée
+            }
+            else { dwellUi = null; dwellTarget = null; dwellTime = 0f; dwellFired = false; }
 
             // ---- boutons ----
             HandleButton(0, left, wantDownL, ul > 0 || (!left && heldL), ref hit, ec);
@@ -300,6 +345,39 @@ namespace AR6DoF
                     else { h.ui = null; h.uiRes = default(RaycastResult); }
                 }
             return h;
+        }
+
+        /// <summary>Le point du regard : une petite sphère sans collider, de taille angulaire constante ; cachée quand le regard n'est sur rien d'Unity.</summary>
+        void SetGazeDot(bool on, Vector3 pos, float dist)
+        {
+            if (!on)
+            {
+                if (gazeDot != null && gazeDot.gameObject.activeSelf) gazeDot.gameObject.SetActive(false);
+                return;
+            }
+            if (gazeDot == null)
+            {
+                var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                go.name = "PointRegard";
+                var col = go.GetComponent<Collider>();
+                if (col != null) Destroy(col);   // sinon le rayon le toucherait lui-même
+                go.transform.SetParent(transform, false);
+                var r = go.GetComponent<Renderer>();
+                Shader sh = Shader.Find("AR6DoF/Flat");
+                if (sh == null) sh = Shader.Find("Sprites/Default");
+                var m = new Material(sh);
+                m.color = new Color(0.2f, 1f, 0.35f, 1f);
+                r.sharedMaterial = m;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+                gazeDot = go.transform;
+            }
+            if (!gazeDot.gameObject.activeSelf) gazeDot.gameObject.SetActive(true);
+            gazeDot.position = pos;
+            float grow = 1f;
+            float dw = Ar6dofSettings.Current.gazeDwell;
+            if (dw > 0.05f && !dwellFired) grow = 1f + Mathf.Clamp01(dwellTime / dw);   // le point grossit pendant que tu fixes, jusqu'au clic
+            gazeDot.localScale = Vector3.one * (0.011f * dist * grow);
         }
 
         void ReleaseAll()

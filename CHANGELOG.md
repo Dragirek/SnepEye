@@ -2,6 +2,16 @@
 
 Les versions les plus récentes sont en haut. Le mode d'emploi et la description actuelle des fonctions sont dans `README.md` et `unity/README_UNITY.md`.
 
+## v101 : visage appris dans Unity, visée par les yeux, Rubik's Cube
+- **Bouche / visage (Unity > Appareils > Bouche)** : la page propose maintenant le même **apprentissage du visage** que SnepEye Config (≈ 50 consignes, 2 min 40) : Apprendre / Annuler / Refaire visage neutre / Effacer, avec la consigne en cours. Le résultat est un **rig continu** (45 formes + 9 valeurs) et non plus quelques réglages fixes : une carte « Rig du visage en direct » montre les 12 valeurs les plus actives. L'ancien étalonnage (neutre / ouverte / large / étroite) n'est plus affiché quand l'apprentissage est disponible. Nouveau composant **`Ar6dofFaceRig`** : à poser sur un avatar, il pilote ses blendshapes (noms normalisés) depuis ce rig. La sonde envoie `FSTATUS`, `FACE_PROMPT`, `FSESSION_DONE` (et `cancel` à l'annulation).
+- **Visée par les yeux** (Appareils > Télécommande > « Visée par les yeux ») : si les yeux sont étalonnés, le regard remplace le rayon de la manette ; **pastille verte uniquement sur les menus et objets Unity** (jamais sur le passthrough), clic par fixation réglable (0 = désactivé, les boutons de la manette cliquent toujours).
+- **Étalonnage des yeux** : les menus et réglages sont masqués pendant la calibration (rétablis ensuite), le fond est quasi transparent.
+- **Image** : option « Rendu en miroir » (axe horizontal) ; avec « Rendu à l'envers » = rotation de 180° pour des écrans montés à l'envers (les deux yeux s'échangent tout seuls).
+- **Taille** : le bouton réglages (engrenage) existe sur toutes les fenêtres et propose − / 100 % / + ; sur le clavier, « Taille − / Taille + » dans la rangée des réglages.
+- **Nouvelle application : Rubik's Cube** (Hub > Jeux) : cube 3D sur la table, mélange, tours de face à la main (U D L R F B et inverses), **résolution automatique** (algorithme à deux phases de Kociemba, ≈ 20-26 mouvements, calculée dans un autre fil), jouée en direct avec **Pause (même en plein tour) / Reprendre / Stop**, vitesse réglable, compteurs de mouvements (toi / mélange / solveur), liste de la solution avec le coup en cours surligné, patron à plat. Fichiers : `Ar6dofRubikCore.cs`, `Ar6dofRubik3D.cs`, `Ar6dofRubikApp.cs`.
+- **Ménage** : l'ancien historique v60-v61 des docs (doublon du CHANGELOG) est supprimé.
+- Non vérifié : rien n'est compilé (Unity ni Windows) ; le solveur a été testé en C++/Python sur 900 mélanges, la version C# est une transcription relue à la main.
+
 ## v100 : échelle dans SnepEye, Bluetooth automatique, SnepEye.exe
 - **Page Suivi de SnepEye Config : « Échelle et distance »**. La distance parcourue depuis le départ (3D et « à plat ») s'affiche en direct ; « Départ ici » remet l'origine ; tu avances de 50 ou 100 cm mesurés au mètre, tu tapes la distance réelle et « Corriger l'échelle » règle la base entre les deux caméras (les déplacements lui sont proportionnels) puis relance le suivi. Un « ? » ouvre un tutoriel illustré. La sonde écrit `track_status.json` (distance, base utilisée) 5 fois par seconde pendant le suivi.
 - **Bluetooth** : si le Bluetooth de Windows est coupé, la sonde l'allume avant de chercher la télécommande et la passerelle des appareils (message dans le journal si Windows refuse). `src/ble_radio.h`.

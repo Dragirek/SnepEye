@@ -11,7 +11,7 @@ namespace AR6DoF
     /// </summary>
     public class Ar6dofKeyboard : MonoBehaviour
     {
-        public enum Kind { Char, Vk, Shift, Ctrl, Alt, Settings, SetAzerty, SetQwerty, Numpad }
+        public enum Kind { Char, Vk, Shift, Ctrl, Alt, Settings, SetAzerty, SetQwerty, Numpad, SizeDown, SizeUp }
 
         public class KeyDef
         {
@@ -160,7 +160,7 @@ namespace AR6DoF
             var rows = new List<List<KeyDef>>();
             List<KeyDef> r;
             if (settingsOpen)
-                rows.Add(new List<KeyDef> { Mod("AZERTY", Kind.SetAzerty, 2.4f), Mod("QWERTY", Kind.SetQwerty, 2.4f), Mod(Ar6dofLoc.T("Pave num."), Kind.Numpad, 2.8f) });
+                rows.Add(new List<KeyDef> { Mod("AZERTY", Kind.SetAzerty, 2.4f), Mod("QWERTY", Kind.SetQwerty, 2.4f), Mod(Ar6dofLoc.T("Pave num."), Kind.Numpad, 2.8f), Mod(Ar6dofLoc.T("Taille -"), Kind.SizeDown, 2.2f), Mod(Ar6dofLoc.T("Taille +"), Kind.SizeUp, 2.2f) });
             if (Azerty)
             {
                 r = CharRow("²&é\"'(-è_çà)=", "³1234567890°+"); r.Add(Vk(Ar6dofLoc.T("Retour"), 0x08, 2f)); rows.Add(r);
@@ -575,6 +575,13 @@ namespace AR6DoF
                 case Kind.Ctrl: ctrl = !ctrl; RefreshAll(); return;
                 case Kind.Alt: alt = !alt; RefreshAll(); return;
                 case Kind.Settings: settingsOpen = !settingsOpen; Build(); return;
+                case Kind.SizeDown:
+                case Kind.SizeUp:
+                    // taille du clavier (aussi réglable dans Interface > Dock et par la poignée du coin) : un cran de 10 %
+                    Ar6dofSettings.Current.keyboardScale = Mathf.Clamp(Ar6dofSettings.Current.keyboardScale + (d.kind == Kind.SizeUp ? 0.1f : -0.1f), 0.5f, 2.5f);
+                    Ar6dofSettings.SaveFields(new[] { "keyboardScale" });
+                    Ar6dofSettings.Notify();
+                    return;
                 case Kind.SetAzerty: SetLayout(true); return;
                 case Kind.SetQwerty: SetLayout(false); return;
                 case Kind.Numpad:

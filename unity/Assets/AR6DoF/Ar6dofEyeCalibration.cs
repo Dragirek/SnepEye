@@ -40,6 +40,28 @@ namespace AR6DoF
         int cntL, cntR;
         string resultLine;
         static Sprite circle;
+        readonly System.Collections.Generic.List<Canvas> hidden = new System.Collections.Generic.List<Canvas>();
+
+        /// <summary>
+        /// Pendant l'étalonnage, tous les menus, réglages, fenêtres et la barre de tâches sont cachés (leur affichage est coupé, rien n'est fermé) :
+        /// tu regardes devant toi, la cible seule devant le passthrough. Ils reviennent tels quels à la fin.
+        /// </summary>
+        void HideMenus()
+        {
+            RestoreMenus();
+            foreach (var cv in FindObjectsByType<Canvas>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (cv == null || cv == canvas || !cv.isRootCanvas || cv.renderMode != RenderMode.WorldSpace || !cv.enabled) continue;
+                cv.enabled = false;
+                hidden.Add(cv);
+            }
+        }
+
+        void RestoreMenus()
+        {
+            for (int i = 0; i < hidden.Count; i++) if (hidden[i] != null) hidden[i].enabled = true;
+            hidden.Clear();
+        }
 
         Transform Head()
         {
@@ -74,10 +96,16 @@ namespace AR6DoF
             if (canvas != null) return;
             canvas = Ar6dofVrUi.NewCanvas("Etalonnage des yeux", new Vector2(1400f, 900f), Ar6dofElem.Menus, false);
             var fond = canvas.transform.Find("Fond");
-            if (fond != null) { var fi = fond.GetComponent<Image>(); if (fi != null) fi.color = new Color(0.03f, 0.03f, 0.05f, 0.7f); }
+            if (fond != null) { var fi = fond.GetComponent<Image>(); if (fi != null) fi.color = new Color(0.03f, 0.03f, 0.05f, 0.12f); }   // presque transparent : on voit devant soi
             title = Ar6dofVrUi.Label(canvas.transform, "", new Vector2(0f, 395f), new Vector2(1300f, 60f), 38);
             sub = Ar6dofVrUi.Label(canvas.transform, "", new Vector2(0f, 335f), new Vector2(1300f, 50f), 26);
             sub.color = new Color(0.8f, 0.85f, 0.9f, 1f);
+            foreach (var tx in new[] { title, sub })
+            {
+                var ol = tx.gameObject.AddComponent<Outline>();   // lisible sur n'importe quel fond (le fond est presque transparent)
+                ol.effectColor = new Color(0f, 0f, 0f, 0.95f);
+                ol.effectDistance = new Vector2(2f, -2f);
+            }
 
             var d = Ar6dofVrUi.Rect(canvas.transform, "Cible", Vector2.zero, new Vector2(70f, 70f));
             dotImg = d.gameObject.AddComponent<Image>();
@@ -141,6 +169,7 @@ namespace AR6DoF
             verifying = false;
             LastResult = "";
             canvas.gameObject.SetActive(true);
+            HideMenus();
             gazeDot.gameObject.SetActive(false);
             dot.gameObject.SetActive(false);
             cancelLabel.text = "Annuler";
@@ -255,6 +284,7 @@ namespace AR6DoF
         {
             if (tracker != null) tracker.EngineMessage -= OnEngineMessage;
             verifying = false;
+            RestoreMenus();
             if (canvas != null) canvas.gameObject.SetActive(false);
             run = null;
         }
@@ -280,6 +310,7 @@ namespace AR6DoF
         {
             if (run != null) { StopCoroutine(run); run = null; }
             if (tracker != null) tracker.EngineMessage -= OnEngineMessage;
+            RestoreMenus();
             if (canvas != null) canvas.gameObject.SetActive(false);
         }
     }

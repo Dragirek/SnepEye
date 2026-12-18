@@ -138,6 +138,8 @@ namespace AR6DoF
         // Télécommande
         public int rayOrigin = 0;               // d'ou part le rayon : 0 main droite, 1 main gauche, 2 entre les yeux (la telecommande n'a pas de position : la "main" est virtuelle)
         public bool rayShow = true;             // faux : le trait du rayon n'est plus dessine (la visee marche pareil) ; un peu moins de calcul
+        public bool gazeAim = false;            // vrai : les yeux (étalonnés) visent a la place de la telecommande, dont les boutons gauche / droit servent toujours a cliquer
+        public float gazeDwell = 0f;            // visée par les yeux : clic gauche quand le regard reste sur un bouton ce nombre de secondes (0 = jamais, on clique avec la telecommande)
         public float remoteMinCutoff = 2f;
         public float remoteBeta = 0.15f;
         public float remotePredictMs = 10f;

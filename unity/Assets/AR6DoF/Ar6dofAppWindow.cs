@@ -164,7 +164,7 @@ namespace AR6DoF
         public void ToggleMenu() { menuHidden = !menuHidden; Rebuild(); }
         public void ToggleSettings()
         {
-            if (!HasSettings || canvas == null) return;
+            if (canvas == null) return;   // la roue existe sur toutes les fenêtres : au minimum la taille, et l'audio quand l'application en a
             settingsOpen = !settingsOpen;
             view = View.Main;
             Rebuild();
@@ -247,7 +247,7 @@ namespace AR6DoF
                     var t = Ar6dofVrUi.Label(content, title, new Vector2(0f, -(y + 24f)), new Vector2(IW, 48f), 32, TextAnchor.MiddleLeft);
                     t.fontStyle = FontStyle.Bold;
                     y += 48f + Gap;
-                    if (settingsOpen && HasSettings) BuildAudioSettings();
+                    if (settingsOpen) { if (HasSettings) BuildAudioSettings(); else BuildSizeSettings(); }
                     else BuildMain();
                     if (CanHideMenu && !settingsOpen) AddMenuToggle(t);
                     break;
@@ -458,10 +458,38 @@ namespace AR6DoF
         }
 
         // ------------------------------------------------------------------ reglages audio de l'application
+        /// <summary>Taille de la fenêtre : - / 100 % / + (même effet que la poignée de coin ; le clic sur 100 % remet la taille d'origine).</summary>
+        void BuildSizeRows()
+        {
+            Section("Taille de la fenetre");
+            BtnRow(52f, 22, "-", (Action)(() => ScaleWindow(1f / 1.1f)), "100 %", (Action)(() => ScaleWindow(0f)), "+", (Action)(() => ScaleWindow(1.1f)));
+            var sz = Lbl("", 30, 20, TextAnchor.MiddleCenter);
+            refreshers.Add(() => sz.text = canvas == null ? "" : Mathf.RoundToInt(100f * canvas.transform.localScale.x / Mathf.Max(1e-4f, Ar6dofVrUi.BaseScale)) + " %");
+        }
+
+        /// <summary>factor 0 = taille d'origine ; sinon multiplie la taille (entre 50 % et 300 % de la taille d'origine).</summary>
+        void ScaleWindow(float factor)
+        {
+            if (canvas == null) return;
+            float b = Ar6dofVrUi.BaseScale;
+            float ratio = factor <= 0f ? 1f : Mathf.Clamp(canvas.transform.localScale.x / b * factor, 0.5f, 3f);
+            canvas.transform.localScale = Vector3.one * b * ratio;
+            Refresh();
+        }
+
+        /// <summary>Roue d'une fenêtre sans audio : seulement sa taille.</summary>
+        void BuildSizeSettings()
+        {
+            BuildSizeRows();
+            Space(6f);
+            Btn("Retour", ToggleSettings, 50f, 22);
+        }
+
         void BuildAudioSettings()
         {
+            BuildSizeRows();
             var a = Ar6dofAudio.Instance;
-            if (a == null) { Lbl("Audio indisponible", 40, 22); return; }
+            if (a == null) { Lbl("Audio indisponible", 40, 22); Btn("Retour", ToggleSettings, 50f, 22); return; }
             Section("Audio de cette application");
             EngineRow();
             Text t1 = null, t2 = null;

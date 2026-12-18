@@ -567,9 +567,9 @@ namespace AR6DoF
             var ch = Ar6dofWindowChrome.Create(name, c.transform, Ar6dofElem.Menus, Ar6dofWindowChrome.CanvasHalf(c), stow, close);
             ch.canMove = true;
             var aw = app as Ar6dofAppWindow;
-            if (aw != null && aw.HasSettings)
+            if (aw != null)
             {
-                ch.onSettings = aw.ToggleSettings;            // roue : micro / enceintes de cette application
+                ch.onSettings = aw.ToggleSettings;            // roue : taille de la fenêtre, et micro / enceintes quand l'application en a
                 ch.settingsOn = () => aw.SettingsOpen;
             }
         }

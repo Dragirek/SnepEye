@@ -33,7 +33,8 @@ namespace AR6DoF
         public bool centerOnImage = false;     // false (conseillé) : le centre de l'écran = l'axe de la caméra = devant toi.
                                                // true : recentre sur le milieu de l'image (plus de champ, mais TOUT le monde est décalé/penché)
         public float fallbackHorizontalFovDeg = 100f;  // sans calibration : champ horizontal supposé de la caméra
-        public bool flipComposite = false;     // à cocher si le rendu est à l'envers
+        public bool flipComposite = false;     // à cocher si le rendu est à l'envers (retourne verticalement)
+        public bool flipHorizontal = false;    // retourne aussi horizontalement : avec flipComposite = rotation de 180° (écrans montés à l'envers). Les yeux changent de moitié d'écran tout seuls.
         public bool reproject = true;          // reprojection de rotation : l'image suit la tête à la cadence d'Unity, même si la caméra est plus lente
         public bool autoDelay = true;          // délai mesuré automatiquement par ar6dof_probe (comparaison caméra / gyro) : tourne la tête quelques secondes
         public float captureDelayMs = 40f;     // délai manuel (utilisé si autoDelay est décoché ou tant que la mesure n'est pas disponible)
@@ -632,6 +633,7 @@ namespace AR6DoF
             {
                 mat.SetVectorArray("_U", tmp);
                 mat.SetFloat("_Flip", flipV ? -1f : 1f);
+                mat.SetFloat("_FlipX", 1f);   // aperçus et photos : toujours à l'endroit, sans le retournement de l'écran
                 mat.SetFloat("_Aspect", Mathf.Max(0.2f, aspect));
                 if (!withUi) { mat.SetTexture("_SceneL", clearTex); mat.SetTexture("_SceneR", clearTex); }
                 else if (texL != null && texR != null) { mat.SetTexture("_SceneL", texL); mat.SetTexture("_SceneR", texR); }
@@ -643,6 +645,7 @@ namespace AR6DoF
                 compositeCam.targetTexture = null;
                 mat.SetVectorArray("_U", U);
                 mat.SetFloat("_Flip", settings.flipComposite ? -1f : 1f);
+                mat.SetFloat("_FlipX", settings.flipHorizontal ? -1f : 1f);
                 mat.SetFloat("_Aspect", 1f);
                 mat.SetTexture("_SceneL", rtL);
                 mat.SetTexture("_SceneR", rtR);
@@ -762,6 +765,7 @@ namespace AR6DoF
             mat.SetTexture("_SceneL", rtL);
             mat.SetTexture("_SceneR", rtR);
             mat.SetFloat("_Flip", settings.flipComposite ? -1f : 1f);
+            mat.SetFloat("_FlipX", settings.flipHorizontal ? -1f : 1f);
             mat.SetVector("_Misc", new Vector4(Mathf.Max(1f, sceneOverscan), settings.clampEdges ? 1f : 0f, 0f, 0f));
         }
 
@@ -926,6 +930,7 @@ namespace AR6DoF
             s.useCalibration = GUILayout.Toggle(s.useCalibration, "Corriger la distorsion de la camera (calibration)");
             s.centerOnImage = GUILayout.Toggle(s.centerOnImage, "Recentrer sur le milieu de l'image (DECALE tout le monde : deconseille)");
             s.flipComposite = GUILayout.Toggle(s.flipComposite, "Inverser verticalement le rendu (si a l'envers)");
+            s.flipHorizontal = GUILayout.Toggle(s.flipHorizontal, "Inverser aussi horizontalement (les deux = rotation de 180 degres)");
             s.reproject = GUILayout.Toggle(s.reproject, "Reprojection de rotation (l'image suit la tete a la cadence d'Unity)");
             s.autoDelay = GUILayout.Toggle(s.autoDelay, "Delai capture mesure automatiquement (tourne la tete)");
             s.captureDelayMs = Slider("delai manuel (ms)", s.captureDelayMs, 0f, 120f);

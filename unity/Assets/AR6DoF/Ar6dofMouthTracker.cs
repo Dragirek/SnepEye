@@ -32,6 +32,10 @@ namespace AR6DoF
         public bool hasNeutral, hasOpen, hasWide, hasNarrow, calibrated;
         public bool ml, mlBase, mlRange;   // modèle IA : fichier trouvé, étalonnage « neutre » fait, étalonnage « expressions » fait
         public bool faceModel, faceSession;   // suivi du visage appris : modèle prêt, séance guidée en cours
+        public bool faceAvailable;            // ar6dof_probe propose l'apprentissage du visage (sinon : modèle Babble, ou face=off dans ar6dof_mouth.txt)
+        public int faceIndex, faceTotal;      // consigne en cours de la séance (1..faceTotal), 0 hors séance
+        public string faceText;               // texte de la consigne en cours
+        public string faceResult;             // dernier résultat : "ok ..." / "fail ..." / "cancel ..." (vide tant qu'aucune séance n'a fini)
         public double time;          // dernière réception (Ar6dofClock.Now())
     }
 
@@ -60,6 +64,9 @@ namespace AR6DoF
         readonly float[] extras = new float[Ar6dofMouthShapes.ExtraCount];   // paramètres supplémentaires du suivi du visage (protégés par lockObj)
         double lastExtrasTime;
         bool faceModelOn, faceSessionOn;
+        double faceAvailTime;
+        int faceIdx, faceTot;
+        string faceTxt = "", faceRes = "";
         double lastDataTime;
         float startTime, lastPoke = -10f;
         int parkSent;
@@ -80,7 +87,21 @@ namespace AR6DoF
             }
         }
 
-        public Ar6dofMouthStatus Status { get { lock (lockObj) { var s = status; s.faceModel = faceModelOn; s.faceSession = faceSessionOn; return s; } } }
+        public Ar6dofMouthStatus Status
+        {
+            get
+            {
+                lock (lockObj)
+                {
+                    var s = status;
+                    s.faceModel = faceModelOn; s.faceSession = faceSessionOn;
+                    s.faceAvailable = faceAvailTime > 0 && Ar6dofClock.Now() - faceAvailTime < 4.0;
+                    s.faceIndex = faceSessionOn ? faceIdx : 0; s.faceTotal = faceSessionOn ? faceTot : 0;
+                    s.faceText = faceSessionOn ? faceTxt : ""; s.faceResult = faceRes;
+                    return s;
+                }
+            }
+        }
 
         /// <summary>
         /// Copie les paramètres supplémentaires (Ar6dofMouthShapes.ExtraNames : narines, nez froncé, dents, lèvre mordue, joues levées) dans dst (9 floats).
@@ -99,9 +120,25 @@ namespace AR6DoF
         /// <summary>Séance guidée d'apprentissage du visage (environ 2 min 40, consignes dites à voix haute par ar6dof_probe).</summary>
         public void StartFaceSession() { SetEnabled(true); Send("FACE_SESSION 1"); }
         public void CancelFaceSession() { Send("FACE_SESSION 0"); }
+
+        /// <summary>
+        /// Le rig du visage : les 45 + 9 paramètres (0 à 1) avec leurs noms ARKit. Copie dans dst (54 floats, à réutiliser) ; renvoie faux tant que rien n'arrive.
+        /// </summary>
+        public bool GetRig(float[] dst)
+        {
+            if (dst == null || dst.Length < Ar6dofMouthShapes.Count + Ar6dofMouthShapes.ExtraCount) return false;
+            var sh = rigTmp;
+            GetShapes(sh);
+            System.Array.Copy(sh, dst, Ar6dofMouthShapes.Count);
+            var ex = rigExtra;
+            GetExtras(ex);
+            System.Array.Copy(ex, 0, dst, Ar6dofMouthShapes.Count, Ar6dofMouthShapes.ExtraCount);
+            return Receiving;
+        }
+        readonly float[] rigTmp = new float[Ar6dofMouthShapes.Count], rigExtra = new float[Ar6dofMouthShapes.ExtraCount];
         /// <summary>Refait seulement l'image du visage neutre (casque reposé), sans refaire la séance.</summary>
         public void FaceNeutral() { SetEnabled(true); Send("FNEUTRAL"); }
-        public void ClearFaceModel() { Send("FACE_CLEAR"); }
+        public void ClearFaceModel() { lock (lockObj) faceRes = ""; Send("FACE_CLEAR"); }
         /// <summary>Des mesures arrivent (ar6dof_probe tourne avec le mouth tracking et la caméra est ouverte).</summary>
         public bool Receiving { get { lock (lockObj) return haveData && Ar6dofClock.Now() - lastDataTime < 0.5; } }
         public bool EngineOnline { get { lock (lockObj) return status.time > 0 && Ar6dofClock.Now() - status.time < 3.0; } }
@@ -144,7 +181,7 @@ namespace AR6DoF
             {
                 Send("MOUTH 0");
                 CloseSockets();
-                lock (lockObj) { haveData = false; haveShapes = false; mouth = new Ar6dofMouth(); status = new Ar6dofMouthStatus(); }
+                lock (lockObj) { haveData = false; haveShapes = false; mouth = new Ar6dofMouth(); status = new Ar6dofMouthStatus(); faceAvailTime = 0; faceSessionOn = false; faceIdx = faceTot = 0; faceTxt = ""; }
                 parkSent = 0;
                 startTime = Time.unscaledTime;
             }
@@ -276,7 +313,19 @@ namespace AR6DoF
                 else if (s.StartsWith("FSTATUS ", StringComparison.Ordinal))
                 {
                     bool fm = s.IndexOf("face=1", StringComparison.Ordinal) >= 0, fs = s.IndexOf("session=1", StringComparison.Ordinal) >= 0;
-                    lock (lockObj) { faceModelOn = fm; faceSessionOn = fs; }
+                    lock (lockObj) { faceModelOn = fm; faceSessionOn = fs; faceAvailTime = Ar6dofClock.Now(); if (!fs) { faceIdx = 0; faceTot = 0; faceTxt = ""; } }
+                }
+                else if (s.StartsWith("FACE_PROMPT ", StringComparison.Ordinal))
+                {
+                    // "FACE_PROMPT <numéro> <total> <texte de la consigne>"
+                    string[] w = s.Split(new[] { ' ' }, 4);
+                    int ix, tot;
+                    if (w.Length >= 4 && int.TryParse(w[1], out ix) && int.TryParse(w[2], out tot))
+                        lock (lockObj) { faceIdx = ix; faceTot = tot; faceTxt = w[3]; faceSessionOn = true; faceRes = ""; faceAvailTime = Ar6dofClock.Now(); }
+                }
+                else if (s.StartsWith("FSESSION_DONE", StringComparison.Ordinal))
+                {
+                    lock (lockObj) { faceRes = s.Length > 14 ? s.Substring(14) : "ok"; faceSessionOn = false; faceIdx = 0; faceTot = 0; faceTxt = ""; }
                 }
             }
         }

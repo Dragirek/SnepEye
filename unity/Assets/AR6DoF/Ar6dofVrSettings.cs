@@ -627,12 +627,12 @@ namespace AR6DoF
         static readonly string[] ChromeFields = { "chromeStyle", "chromeCorner", "chromeScale" };
         static readonly string[] KbFields = { "kbAzerty", "kbNumpad", "kbAnim", "kbAnimDir", "kbAnimPalette", "kbAnimSpeed", "kbAnimStrength" };
         static readonly string[] HeadFields = { "moveScale", "eyeHeightCm", "eyeHeightSeatedCm", "menusFollow", "openDistance" };
-        static readonly string[] RemoteFields = { "remoteMinCutoff", "remoteBeta", "remotePredictMs", "rayOrigin", "rayShow" };
+        static readonly string[] RemoteFields = { "remoteMinCutoff", "remoteBeta", "remotePredictMs", "rayOrigin", "rayShow", "gazeAim", "gazeDwell" };
         static readonly string[] DockFields = { "dockAtFeet", "dockDistance", "dockRevealStart", "dockRevealFull", "uiScale", "dockScale", "dockTilt", "dockSeatedDrop", "keyboardScale", "dockShowClock", "dockClockStyle", "dockFaceStyle", "dockShowDate", "dockShowBattery", "dockBatteryStyle", "clock24h", "clockSeconds", "dateFormat" };
         static readonly string[] LangFields = { "language" };
         static readonly string[] PerfFields = { "perfFps", "perfAa", "perfRenderScale" };
         static readonly string[] SoundFields = { "uiSound", "uiSoundVolume", "uiSoundTheme", "uiSoundClick", "uiSoundWindow", "uiSoundMove", "uiSoundSlider" };
-        static readonly string[] ViewImgFields = { "displayFovDeg", "ipdShift", "captureDelayMs", "useCalibration", "reproject", "autoDelay", "clampEdges", "flipComposite", "denoise", "sharpen" };
+        static readonly string[] ViewImgFields = { "displayFovDeg", "ipdShift", "captureDelayMs", "useCalibration", "reproject", "autoDelay", "clampEdges", "flipComposite", "flipHorizontal", "denoise", "sharpen" };
         static readonly string[] OpticsImgFields = { "left", "right", "linkEyes", "swapEyes", "layout", "centerOnImage" };
 
         /// <summary>Champs d'Ar6dofSettings (settings.json) que contrôle cette page ; null si la page n'en a pas.</summary>
@@ -857,6 +857,8 @@ namespace AR6DoF
             Toggle(page, 164f, y, "Etirer les bords", () => pt.settings.clampEdges, v => pt.settings.clampEdges = v);
             y = Next(ref c, 48f, 16f);
             Toggle(page, -164f, y, "Rendu a l'envers", () => pt.settings.flipComposite, v => pt.settings.flipComposite = v);
+            Toggle(page, 164f, y, "Rendu en miroir", () => pt.settings.flipHorizontal, v => pt.settings.flipHorizontal = v);
+            Ar6dofVrUi.Label(page, "Ecrans montes a l'envers (180 degres) : coche les deux. Les fenetres, la camera et les menus tournent avec.", new Vector2(0f, Next(ref c, 28f, 10f)), new Vector2(CW, 28f), 18, TextAnchor.MiddleLeft);
             StepRow(page, ref c, "Debruitage de l'image (%, 0 = aucun calcul)", 0f, 100f, 1f, 5f, 10f, () => Mathf.Round(pt.settings.denoise * 100f), v => pt.settings.denoise = v / 100f, "0");
             StepRow(page, ref c, "Nettete de l'image (%, 0 = aucun calcul)", 0f, 100f, 1f, 5f, 10f, () => Mathf.Round(pt.settings.sharpen * 100f), v => pt.settings.sharpen = v / 100f, "0");
             CloseCard(page, top, ref c);
@@ -1229,6 +1231,17 @@ namespace AR6DoF
             Toggle(page, 0f, Next(ref c, 48f, 12f), "Dessiner le rayon (decoche : invisible, la visee marche pareil)", () => Ar6dofSettings.Current.rayShow, v => { Ar6dofSettings.Current.rayShow = v; Touch(); }, 620f);
             CloseCard(page, top, ref c);
 
+            top = OpenCard(page, ref c, "Visee par les yeux");
+            Toggle(page, 0f, Next(ref c, 48f, 12f), "Viser avec les yeux a la place de la telecommande", () => Ar6dofSettings.Current.gazeAim, v =>
+            {
+                Ar6dofSettings.Current.gazeAim = v;
+                if (v && dock.eyes != null && !dock.eyes.Enabled) dock.eyes.SetEnabled(true);   // les yeux doivent suivre
+                Touch();
+            }, 620f);
+            StepRow(page, ref c, "Clic en fixant (secondes, 0 = non)", 0f, 3f, 0.1f, 0.5f, 1f, () => Ar6dofSettings.Current.gazeDwell, v => { Ar6dofSettings.Current.gazeDwell = v; Touch(); }, "0.0");
+            Ar6dofVrUi.Label(page, "Etalonne d'abord les yeux (Appareils > Yeux). Les boutons gauche / droit de la telecommande cliquent toujours. Un point vert n'apparait que sur les menus et objets Unity, jamais devant le passthrough.", new Vector2(0f, Next(ref c, 100f, 6f)), new Vector2(CW, 100f), 19, TextAnchor.UpperLeft).horizontalOverflow = HorizontalWrapMode.Wrap;
+            CloseCard(page, top, ref c);
+
             top = OpenCard(page, ref c, "Filtre du rayon");
             SliderRow(page, ref c, "Stabilite (plus bas = plus stable)", 0.5f, 8f, () => Ar6dofSettings.Current.remoteMinCutoff, v => { Ar6dofSettings.Current.remoteMinCutoff = v; Touch(); }, "0.0");
             SliderRow(page, ref c, "Reactivite en mouvement", 0f, 1f, () => Ar6dofSettings.Current.remoteBeta, v => { Ar6dofSettings.Current.remoteBeta = v; Touch(); }, "0.00");
@@ -1547,7 +1560,7 @@ namespace AR6DoF
                 else l1.text = Ar6dofLoc.T("ar6dof_probe : en ligne") + (st.on ? "" : Ar6dofLoc.T(" (camera arretee)"));
                 bool on = mt.Enabled && mt.EngineOnline;
                 l2.text = on ? Ar6dofLoc.F("Camera : {0}   Etalonnage : {1}", CamTxt(st.cam, st.fps), Ar6dofLoc.T(st.calibrated ? "fait" : "a faire")) : "";
-                l3.text = on ? Ar6dofLoc.T(st.ml ? "Methode : modele IA (45 parametres)" : "Methode : detection classique (pas de babble_model.onnx)") : "";
+                l3.text = on ? Ar6dofLoc.T(st.ml ? "Methode : modele IA (45 parametres)" : st.faceAvailable ? (st.faceModel ? "Methode : visage appris (rig de 54 parametres)" : "Methode : visage a apprendre (carte ci-dessous)") : "Methode : detection classique (pas de babble_model.onnx)") : "";
                 if (on && mt.Receiving)
                     l4.text = m.valid ? Ar6dofLoc.F("Ouverture {0}   largeur {1}   cote {2}", m.jawOpen.ToString("0.00"), m.wide.ToString("+0.00;-0.00;0.00"), m.side.ToString("+0.00;-0.00;0.00"))
                                       : Ar6dofLoc.T("Pas d'etalonnage");
@@ -1555,11 +1568,16 @@ namespace AR6DoF
             });
             CloseCard(page, top, ref c);
 
+            BuildFaceLearning(page, ref c, mt);
+            BuildRigView(page, ref c, mt);
+
             top = OpenCard(page, ref c, "Apercu de la camera de bouche");
             BuildPreviewBox(page, ref c, false);
             CloseCard(page, top, ref c);
 
-            top = OpenCard(page, ref c, "Etalonnage de la bouche");
+            if (md != null) BuildMouthScreens(page, ref c, md);
+
+            top = OpenCard(page, ref c, "Ancien etalonnage (sans apprentissage du visage)");
             float y = Next(ref c, 48f, 12f);
             Text tNeutral = ButtonText(page, -164f, y, 320f, "1 - Bouche neutre", () => mt.Calibrate("neutral"), 22);
             Text tOpen = ButtonText(page, 164f, y, 320f, "2 - Grande ouverture", () => mt.Calibrate(mt.Status.ml ? "range" : "open"), 22);
@@ -1567,23 +1585,116 @@ namespace AR6DoF
             Button bWide = Btn(page, -164f, y, 320f, "3 - Sourire large", () => mt.Calibrate("wide"), 22);
             Button bNarrow = Btn(page, 164f, y, 320f, "4 - Bouche serree", () => mt.Calibrate("narrow"), 22);
             y = Next(ref c, 48f, 12f);
-            Btn(page, 0f, y, 440f, "Effacer l'etalonnage", () => mt.ClearCalibration(), 22);
+            Button bClearOld0 = Btn(page, 0f, y, 440f, "Effacer l'etalonnage", () => mt.ClearCalibration(), 22);
             Text help = Para(page, ref c, "", 120f);
+            Button bClearOld = bClearOld0;
             Live(PgMouth, () =>
             {
-                bool ml = mt.Status.ml;
+                var stl = mt.Status;
+                bool ml = stl.ml;
+                bool learned = stl.faceAvailable;   // l'apprentissage du visage remplace tout cet ancien étalonnage
+                tNeutral.transform.parent.gameObject.SetActive(!learned);
+                tOpen.transform.parent.gameObject.SetActive(!learned);
+                bWide.gameObject.SetActive(!ml && !learned);
+                bNarrow.gameObject.SetActive(!ml && !learned);
+                if (bClearOld != null) bClearOld.gameObject.SetActive(!learned);
+                if (learned) { help.text = Ar6dofLoc.T("Inutile ici : le suivi du visage appris (carte du haut) donne un vrai rig continu, sans cet etalonnage."); return; }
                 tNeutral.text = Ar6dofLoc.T(ml ? "1 - Visage neutre" : "1 - Bouche neutre");
                 tOpen.text = Ar6dofLoc.T(ml ? "2 - Toutes les expressions (8 s)" : "2 - Grande ouverture");
-                bWide.gameObject.SetActive(!ml);
-                bNarrow.gameObject.SetActive(!ml);
                 help.text = Ar6dofLoc.T(ml
                     ? "Etape 1 : visage detendu, bouche fermee. Etape 2 : pendant 8 s, fais toutes\nles expressions (grande ouverture, sourire, moue, langue, joues...).\nLes 45 parametres sont lus dans Ar6dofMouthTracker.Instance.GetShapes()."
                     : "Clique sur une etape puis prends l'expression tout de suite et garde-la\n1,5 s. Les etapes 1 et 2 suffisent pour l'ouverture ; 3 et 4 reglent la\nlargeur. Les valeurs sont lues dans Ar6dofMouthTracker.Instance.Mouth.");
             });
             CloseCard(page, top, ref c);
 
-            if (md != null) BuildMouthScreens(page, ref c, md);
             Finish(PgMouth, c);
+        }
+
+        /// <summary>Carte « Apprentissage du visage » : la séance guidée de ar6dof_probe (≈ 2 min 40), pilotable depuis le casque, avec la consigne en cours.</summary>
+        void BuildFaceLearning(RectTransform page, ref float c, Ar6dofMouthTracker mt)
+        {
+            float top = OpenCard(page, ref c, "Apprentissage du visage (rig)");
+            Text info = Para(page, ref c, "", 120f, 20);
+            float y = Next(ref c, 48f, 12f);
+            Button bLearn = Btn(page, -164f, y, 320f, "Apprendre le visage (2 min 40)", () => mt.StartFaceSession(), 19);
+            Button bCancel = Btn(page, 164f, y, 320f, "Annuler la seance", () => mt.CancelFaceSession(), 22);
+            y = Next(ref c, 48f, 12f);
+            Button bNeutral = Btn(page, -164f, y, 320f, "Refaire le visage neutre", () => mt.FaceNeutral(), 21);
+            Button bClear = Btn(page, 164f, y, 320f, "Effacer l'apprentissage", () => mt.ClearFaceModel(), 21);
+            Para(page, ref c, "Mets le casque, clique Apprendre : la sonde dit chaque consigne a voix haute (sourire, joues, langue, nez...) et fait un bip quand il faut tenir l'expression. A refaire si le casque change de tete.", 100f, 18);
+            Live(PgMouth, () =>
+            {
+                var st = mt.Status;
+                bool on = mt.Enabled && mt.EngineOnline;
+                bool can = on && st.faceAvailable;
+                bLearn.interactable = can && !st.faceSession;
+                bNeutral.interactable = can && !st.faceSession;
+                bCancel.interactable = can && st.faceSession;
+                bClear.interactable = can && !st.faceSession;
+                string res = "";
+                if (!string.IsNullOrEmpty(st.faceResult))
+                {
+                    if (st.faceResult.StartsWith("ok", StringComparison.Ordinal)) res = "\n" + Ar6dofLoc.T("Derniere seance : terminee.");
+                    else if (st.faceResult.StartsWith("fail", StringComparison.Ordinal)) res = "\n" + Ar6dofLoc.T("Derniere seance : echec") + " (" + st.faceResult.Substring(4).Trim() + ")";
+                }
+                if (!mt.Enabled) info.text = Ar6dofLoc.T("Active d'abord le mouth tracking (carte du haut).");
+                else if (!mt.EngineOnline) info.text = Ar6dofLoc.T("ar6dof_probe ne repond pas (coche Mouth tracking dans l'application SnepEye)");
+                else if (!st.faceAvailable) info.text = Ar6dofLoc.T("L'apprentissage du visage n'est pas propose ici (modele Babble present, ou face=off dans ar6dof_mouth.txt).");
+                else if (st.faceSession) info.text = Ar6dofLoc.F("Consigne {0}/{1} :", st.faceIndex, st.faceTotal) + "\n" + st.faceText;
+                else info.text = Ar6dofLoc.T(st.faceModel ? "Visage appris : le rig (54 parametres) est actif." : "Pas encore appris : lance l'apprentissage (environ 2 min 40).") + res;
+            });
+            CloseCard(page, top, ref c);
+        }
+
+        /// <summary>Carte « Rig du visage en direct » : les paramètres les plus actifs, avec une barre continue de 0 à 1 (c'est ce que reçoivent Ar6dofFaceRig et les écrans du costume).</summary>
+        void BuildRigView(RectTransform page, ref float c, Ar6dofMouthTracker mt)
+        {
+            const int Rows = 12, Total = Ar6dofMouthShapes.Count + Ar6dofMouthShapes.ExtraCount;
+            float top = OpenCard(page, ref c, "Rig du visage en direct");
+            Text hdr = Ar6dofVrUi.Label(page, "", new Vector2(0f, Next(ref c, 30f, 6f)), new Vector2(CW, 30f), 19, TextAnchor.MiddleLeft);
+            var names = new Text[Rows];
+            var vals = new Text[Rows];
+            var fills = new Image[Rows];
+            var fillRt = new RectTransform[Rows];
+            const float barW = 300f;
+            for (int k = 0; k < Rows; k++)
+            {
+                float yy = Next(ref c, 30f, 4f);
+                names[k] = Ar6dofVrUi.Label(page, "", new Vector2(-190f, yy), new Vector2(240f, 28f), 19, TextAnchor.MiddleLeft);
+                var bg = Ar6dofVrUi.Rect(page, "RigBarre", new Vector2(90f, yy), new Vector2(barW, 16f));
+                var bgi = bg.gameObject.AddComponent<Image>();
+                bgi.color = new Color(0.12f, 0.12f, 0.12f, 1f);
+                bgi.raycastTarget = false;
+                var f = Ar6dofVrUi.Rect(bg, "RigRempli", Vector2.zero, new Vector2(0f, 16f));
+                f.anchorMin = new Vector2(0f, 0.5f); f.anchorMax = new Vector2(0f, 0.5f); f.pivot = new Vector2(0f, 0.5f);
+                f.anchoredPosition = new Vector2(0f, 0f);
+                var fi = f.gameObject.AddComponent<Image>();
+                fi.raycastTarget = false;
+                fills[k] = fi; fillRt[k] = f;
+                vals[k] = Ar6dofVrUi.Label(page, "", new Vector2(285f, yy), new Vector2(80f, 28f), 18, TextAnchor.MiddleRight);
+            }
+            Para(page, ref c, "Un vrai rig continu : chaque valeur suit l'amplitude de ton visage. Pour animer un personnage, pose le composant Ar6dofFaceRig sur son SkinnedMeshRenderer (blendshapes ARKit / VRChat).", 80f, 18);
+            var rig = new float[Total];
+            var order = new int[Total];
+            Live(PgMouth, () =>
+            {
+                bool got = mt.Enabled && mt.GetRig(rig);
+                hdr.text = got ? Ar6dofLoc.F("{0} parametres, les {1} plus actifs", Total, Rows) : Ar6dofLoc.T("Aucune mesure pour l'instant");
+                for (int i = 0; i < Total; i++) order[i] = i;
+                for (int k = 0; k < Rows; k++)
+                {
+                    int best = k;
+                    if (got) for (int i = k + 1; i < Total; i++) if (rig[order[i]] > rig[order[best]]) { best = i; }
+                    int tmp = order[k]; order[k] = order[best]; order[best] = tmp;
+                    float v = got ? rig[order[k]] : 0f;
+                    bool show = v >= 0.02f;
+                    names[k].text = show ? Ar6dofFaceRig.ParamName(order[k]) : "";
+                    vals[k].text = show ? v.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) : "";
+                    fillRt[k].sizeDelta = new Vector2(barW * Mathf.Clamp01(show ? v : 0f), 16f);
+                    fills[k].color = Ar6dofVrUi.Accent;
+                }
+            });
+            CloseCard(page, top, ref c);
         }
 
         /// <summary>Cartes « Ecrans du costume » et « Apercu de la bouche » : la bouche suivie, dessinée sur les écrans du costume.</summary>

@@ -11,6 +11,7 @@ Shader "AR6DoF/Composite"
         _SceneL ("Scene oeil gauche", 2D) = "black" {}
         _SceneR ("Scene oeil droit", 2D) = "black" {}
         _Flip ("Inversion verticale (1 ou -1)", Float) = 1
+        _FlipX ("Inversion horizontale (1 ou -1) : avec _Flip = -1, rotation de 180 degres (ecrans montes a l'envers)", Float) = 1
         _Aspect ("Largeur / hauteur de la vue (1 = carree ; photo : celle de la camera)", Float) = 1
     }
     SubShader
@@ -26,7 +27,7 @@ Shader "AR6DoF/Composite"
             #pragma target 3.0
 
             sampler2D _Cam, _SceneL, _SceneR;
-            float _Flip;
+            float _Flip, _FlipX;
             float _Aspect;
             float4 _TexSize;   // largeur, hauteur de l'image partagee
             float4 _Misc;      // x : marge de la scene (overscan), y : 1 = etirer les bords de l'image
@@ -42,6 +43,7 @@ Shader "AR6DoF/Composite"
                 v2f o;
                 float2 p = v.uv * 2.0 - 1.0;
                 p.y *= _ProjectionParams.x * _Flip;   // suit la convention de retournement de Unity
+                p.x *= _FlipX;                        // les deux ensemble = image tournee de 180 degres (les deux yeux changent aussi de moitie : c'est voulu)
                 o.pos = float4(p, 0.0, 1.0);
                 o.uv = v.uv;
                 return o;

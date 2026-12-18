@@ -545,6 +545,8 @@ class Tracker {
       } else if (e.kind == facesession::kCancelled) {
         { std::lock_guard<std::mutex> l(pm_); sessText_.clear(); }
         log_("[bouche] seance annulee");
+        Event("FSESSION_DONE cancel annulee");
+        SendStatus();
       }
     }
   }
