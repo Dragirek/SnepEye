@@ -269,6 +269,12 @@ namespace AR6DoF
             chrome.resizeBegin = hit => BeginDrag(Ar6dofKeyboardHandle.Kind.Resize, hit);
             chrome.resizeDrag = ray => Drag(ray);
             chrome.resizeEnd = EndDrag;
+            chrome.onResetSize = () =>                                     // bouton « taille d'origine » (avant, absent du clavier à cause du redimensionnement personnalisé)
+            {
+                Ar6dofSettings.Current.keyboardScale = 1f;
+                Ar6dofSettings.SaveFields(new[] { "keyboardScale" });
+                Ar6dofSettings.Notify();
+            };
         }
 
         /// <summary>Réduire / fermer : le clavier rentre dans la barre de tâches.</summary>

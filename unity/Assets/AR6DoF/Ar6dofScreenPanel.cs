@@ -94,6 +94,7 @@ namespace AR6DoF
             chrome.resizeBegin = hit => BeginDrag(Ar6dofScreenHandle.Kind.Resize, hit, 0);
             chrome.resizeDrag = ray => Drag(ray);
             chrome.resizeEnd = EndDrag;
+            chrome.onResetSize = ResetSize;                              // bouton « taille d'origine » (avant, absent des écrans à cause du redimensionnement personnalisé)
             // barre de déplacement commune à tous les menus : bouton gauche = déplace le cluster, bouton droit = cet écran seul (il se décolle)
             chrome.canMove = true;
             chrome.onSettings = ToggleSettings;                          // roue à droite de la barre de déplacement, comme sur toutes les fenêtres
@@ -410,6 +411,15 @@ namespace AR6DoF
                 Layout();
                 owner.RelayoutAttached();
             }
+        }
+
+        /// <summary>Remet l'écran à sa largeur de départ (la hauteur suit le format de l'écran).</summary>
+        public void ResetSize()
+        {
+            width = owner != null ? owner.startWidth : 1.6f;
+            if (width / aspect > MaxHeight) width = Mathf.Max(0.3f, MaxHeight * aspect);
+            Layout();
+            if (owner != null) owner.RelayoutAttached();
         }
 
         public void EndDrag()

@@ -185,12 +185,30 @@ namespace AR6DoF
         {
             if (!Config.enabled) return "";
             string r = "";
-            if (!DisplayOk(Config.displayA)) r += Ar6dofLoc.F("ecran {0} absent", Config.displayA);
-            if (Config.layout == 1 && !DisplayOk(Config.displayB)) r += (r.Length > 0 ? ", " : "") + Ar6dofLoc.F("ecran {0} absent", Config.displayB);
+            if (!DisplayOk(Config.displayA)) r += Ar6dofLoc.F("ecran {0} absent ou c'est celui du casque (ignore)", Config.displayA);
+            if (Config.layout == 1 && !DisplayOk(Config.displayB)) r += (r.Length > 0 ? ", " : "") + Ar6dofLoc.F("ecran {0} absent ou c'est celui du casque (ignore)", Config.displayB);
             return r;
         }
 
-        static bool DisplayOk(int idx) { return idx > 0 && idx < Display.displays.Length; }
+        /// <summary>
+        /// Un écran de bouche ne doit JAMAIS être celui du casque : Unity numérote 0 = écran principal de Windows (ton PC) et 1 = l'autre écran (le casque) quand on n'a
+        /// que ces deux-là, donc « écran 1 » prenait l'écran du casque et renvoyait la vue VR sur le PC. Avec seulement deux écrans (PC + casque) aucun écran n'est libre,
+        /// et un écran de la taille de celui du casque est toujours refusé.
+        /// </summary>
+        public static bool DisplayOk(int idx)
+        {
+            if (idx <= 0 || idx >= Display.displays.Length) return false;
+            if (Display.displays.Length <= 2) return false;
+            return !IsHeadsetSized(idx);
+        }
+
+        static bool IsHeadsetSized(int idx)
+        {
+            int w = 2880, h = 1440;
+            try { var st = FindFirstObjectByType<Ar6dofDisplayStarter>(); if (st != null) { w = st.targetWidth; h = st.targetHeight; } } catch (Exception) { }
+            var d = Display.displays[idx];
+            return d.systemWidth == w && d.systemHeight == h;
+        }
 
         // ================================================================== boucle
         void Update()

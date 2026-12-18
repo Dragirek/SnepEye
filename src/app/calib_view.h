@@ -103,7 +103,8 @@ struct Status {
   std::string state = "idle", msg = "idle", stage, error;
   int goal = -1, goalsDone = 0, goalCount = 16, views = 0, target = 18, acceptSeq = 0, imgW = 0, imgH = 0, cols = 0, rows = 0;
   double progress = 0, stillness = 0, squareMm = 0, cprogress = 0;
-  bool foundL = false, foundR = false, swapEyes = false, applied = false;
+  double covX = 0, covY = 0, covSize = 0, covSkew = 0;   // jauges de couverture 0..1 (X, Y, taille, inclinaison)
+  bool foundL = false, foundR = false, swapEyes = false, applied = false, ready = false;
   std::vector<float> corners;   // x y x y... normalisés 0..1 dans l'image de l'œil « gauche » de la sonde
   int verifySeq = 0;
   double verifyEstMm = 0, verifyRatio = 0;
@@ -132,6 +133,11 @@ inline bool ParseStatus(const std::string& t, Status& s) {
   n.stillness = JNum(t, "stillness", 0);
   n.squareMm = JNum(t, "squareMm", 0);
   n.cprogress = JNum(t, "cprogress", 0);
+  n.covX = JNum(t, "covX", 0);
+  n.covY = JNum(t, "covY", 0);
+  n.covSize = JNum(t, "covSize", 0);
+  n.covSkew = JNum(t, "covSkew", 0);
+  n.ready = JBool(t, "ready");
   n.foundL = JBool(t, "foundL");
   n.foundR = JBool(t, "foundR");
   n.swapEyes = JBool(t, "swapEyes");
@@ -298,10 +304,10 @@ inline const BoardPreset* Presets(int* n) {
 }
 
 inline Bi MessageText(const std::string& code) {
-  if (code == "show") return {L"Montre la mire à la caméra : tout le damier doit être visible, sans coin coupé.", L"Show the board to the camera: the whole grid must be visible, with no corner cut off."};
+  if (code == "show") return {L"Je cherche la mire : montre-la aux deux caméras, entière, sans coin coupé.", L"Looking for the board: show it to both cameras, whole, with no corner cut off."};
+  if (code == "found") return {L"Mire détectée : bouge-la lentement dans toute l'image, sans t'arrêter.", L"Board detected: move it slowly all over the image, without stopping."};
+  if (code == "full") return {L"Assez de vues (120) : clique sur Calibrer.", L"Enough views (120): click Calibrate."};
   if (code == "showR") return {L"L'autre caméra ne voit pas la mire : centre-la un peu plus ou recule.", L"The other camera cannot see the board: center it a little more or step back."};
-  if (code == "still") return {L"Bien. Ne bouge plus… (une seconde)", L"Good. Hold still… (one second)"};
-  if (code == "move") return {L"Trop proche d'une pose déjà prise : change de place, de distance ou d'angle (voir le conseil).", L"Too close to a pose already taken: change place, distance or angle (see the tip)."};
   if (code == "ok") return {L"Vue enregistrée !", L"View saved!"};
   if (code == "edge") return {L"La mire touche le bord de l'image : rentre-la un peu.", L"The board touches the image edge: bring it in a little."};
   if (code == "small") return {L"Trop loin : approche la mire.", L"Too far: bring the board closer."};

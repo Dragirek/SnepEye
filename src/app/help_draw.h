@@ -146,14 +146,14 @@ const SlideText kText[kSlides] = {
    {L"Conseillé : Stéréo, sauf si ton PC est trop juste ou si une seule caméra fonctionne.", L"Recommended: Stereo, unless your PC is too slow or only one camera works."}},
   {{L"Calibrer la caméra", L"Calibrating the camera"},
    {{L"Imprime le damier et colle-le sur une surface plate et rigide (carton épais, plaque).", L"Print the checkerboard and glue it on a flat, rigid surface (thick card, board)."},
-    {L"Tiens-le immobile, entier et visible par les deux caméras : l'application enregistre toute seule quand c'est net.", L"Hold it still, fully visible to both cameras: the app records by itself when it is sharp."},
-    {L"Change de pose à chaque vue : près, loin, coins, bords et inclinaisons.", L"Change pose every view: near, far, corners, edges and tilts."}},
-   {L"Conseillé : fais les 16 poses (le calcul est possible dès 10 vues, mais le résultat est meilleur avec toutes).", L"Recommended: do all 16 poses (calculation is possible from 10 views, but the result is better with all of them)."}},
+    {L"Bouge la mire dans toute l'image, sans t'arrêter : l'application enregistre toute seule des dizaines de vues pendant que tu la déplaces.", L"Move the board all over the image without stopping: the app records dozens of views by itself while you move it."},
+    {L"Remplis les quatre jauges X, Y, Taille (près / loin) et Inclinaison, puis clique sur « Calibrer ».", L"Fill the four gauges X, Y, Size (near / far) and Tilt, then click \"Calibrate\"."}},
+   {L"Conseillé : va dans les coins, contre les bords, très près et loin, penche la mire dans tous les sens, puis calibre quand les jauges sont pleines.", L"Recommended: go into the corners, against the edges, very close and far, tilt the board every way, then calibrate when the gauges are full."}},
   {{L"Face tracking (facultatif)", L"Face tracking (optional)"},
    {{L"Choisis la caméra de chaque œil (un seul œil : l'autre sur Aucune) et celle de la bouche. Glisse un flux sur un autre pour les échanger.", L"Pick each eye's camera (one eye only: the other on None) and the mouth camera. Drag a stream onto another to swap them."},
-    {L"Étalonne les yeux une fois (points affichés sur l'écran) ; si le regard dérive plus tard, clique sur Recentrer.", L"Calibrate the eyes once (points shown on screen); if gaze drifts later, click Recenter."},
-    {L"Visage : lance la séance d'apprentissage (≈ 2 min 40, voix) casque sur la tête ; « Refaire le neutre » si la tête ou la barbe change.", L"Face: run the learning session (≈ 2 min 40, voice) with the headset on; \"Redo the neutral\" if the head or beard changes."}},
-   {L"Conseillé : yeux d'abord, puis visage, éclairage stable. Une caméra débranchée reste grisée et est reprise au rebranchement.", L"Recommended: eyes first, then face, stable lighting. An unplugged camera stays greyed out and is picked up again when reconnected."}},
+    {L"L'étalonnage des yeux et l'apprentissage du visage se font dans le casque (Unity > Appareils), pas dans cette fenêtre.", L"Eye calibration and face learning are done in the headset (Unity > Devices), not in this window."},
+    {L"Ici tu règles seulement les caméras (choix, mode, cadence) et tu vois les 3 flux pour vérifier l'image.", L"Here you only set up the cameras (choice, mode, rate) and watch the 3 streams to check the image."}},
+   {L"Conseillé : éclairage stable devant les caméras des yeux et de la bouche. Une caméra débranchée reste grisée et est reprise au rebranchement.", L"Recommended: stable lighting in front of the eye and mouth cameras. An unplugged camera stays greyed out and is picked up again when reconnected."}},
   {{L"Dans le casque", L"Inside the headset"},
    {{L"Réglages sensibles (IPD, contrôle précis) : les boutons − et + changent d'un cran, sans viser un curseur.", L"Sensitive settings (IPD, fine control): the − and + buttons change one notch, no need to aim a slider."},
     {L"Un jeu et son menu sont liés : ils se déplacent ensemble. « Cacher le menu » ne laisse que le jeu.", L"A game and its menu are linked: they move together. \"Hide menu\" leaves only the game."},
@@ -307,18 +307,19 @@ inline void Draw(Raster& r, const Theme& th, int slide, double t, bool en) {
       }
     r.Poly({proj(-1, -1), proj(1, -1), proj(1, 1), proj(-1, 1)}, kNone, th.dim, 2.5);
     r.Text(36, 322, 312, 28, en ? L"Flat · sharp · fully visible" : L"Plat · net · entier", 0, th.dim, 5);
-    const int views = std::min(16, (int)(t * 1.6) % 22);   // le compteur monte puis repart à zéro
-    r.Text(392, 100, 250, 26, en ? L"Recorded views" : L"Vues enregistrées", 1, th.text, 0);
-    for (int i = 0; i < 16; i++) {
-      const double x = 400 + i * 15.5;
-      const Rgb c = i < views ? (i < 10 ? th.accent : th.good) : Mix(th.card, th.dim, 0.35);
-      r.Disc(x, 160, 6, 6, c);
+    const double ph = std::fmod(t * 0.2, 1.3);   // les jauges se remplissent pendant qu'on bouge la mire, puis repartent
+    const wchar_t* nm[4] = {L"X", L"Y", en ? L"Size" : L"Taille", en ? L"Tilt" : L"Inclinaison"};
+    r.Text(392, 96, 250, 26, en ? L"Gauges: fill all four" : L"Jauges : remplis les quatre", 1, th.text, 0);
+    bool all = true;
+    for (int k = 0; k < 4; k++) {
+      const double v = std::min(1.0, std::max(0.0, ph * (1.0 + 0.12 * k) - 0.1 * k));
+      if (v < 1.0) all = false;
+      r.Text(392, 138 + k * 36, 110, 22, nm[k], 0, th.dim, 0);
+      r.Box(506, 144 + k * 36, 130, 12, 6, Mix(th.card, th.dim, 0.3));
+      r.Box(506, 144 + k * 36, 130 * v, 12, 6, v >= 1.0 ? th.good : th.accent);
     }
-    r.Line(400 + 9 * 15.5, 172, 400 + 9 * 15.5, 186, th.dim, 1.5);
-    r.Text(404, 188, 250, 22, en ? L"10 = enough to calculate" : L"10 = assez pour calculer", 0, th.dim, 0);
-    r.Line(400 + 15 * 15.5, 214, 400 + 15 * 15.5, 228, th.dim, 1.5);
-    r.Text(404, 230, 250, 22, en ? L"16 = all poses (best)" : L"16 = toutes les poses (idéal)", 0, th.dim, 2);
-    if (views >= 16) Check(r, 640, 128, 11, th.good);
+    r.Text(392, 290, 250, 22, (en ? L"Views recorded: " : L"Vues enregistrées : ") + std::to_wstring((int)(std::min(1.0, ph) * 80)), 0, th.dim, 0);
+    if (all) Check(r, 640, 96, 11, th.good);
   } else if (slide == 3) {   // ---- yeux et bouche
     const double ex = 190, ey = 190;
     const double dx = 30 * std::sin(t * 1.3), dy = 15 * std::sin(t * 0.9 + 1.0);

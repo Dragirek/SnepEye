@@ -62,6 +62,9 @@ std::vector<std::pair<HWND, int>> g_stepCtl;   // contrôle de la page Calibrati
 int g_buildSteps = 0;              // masque appliqué aux contrôles et cartes en cours de création (0 = toutes les étapes)
 int g_calStep = 0;                 // étape affichée de la page Calibration (calview::Step)
 int g_dpi = 96;
+int g_scrollPx[8] = {};            // défilement vertical de chaque page, en pixels écran (0 = haut de la page)
+HWND g_hdr = nullptr, g_ftr = nullptr;   // bandeaux fixes (titre de la page, barre du bas) qui cachent ce qui défile derrière eux
+bool g_sbDrag = false;             // la glissière de défilement est en train d'être tirée
 bool g_restartAfterStop = false;    // « Corriger l'échelle » : le suivi redémarre dès qu'il s'est arrêté
 DWORD g_restartDeadline = 0;
 bool g_distOk = false;              // track_status.json récent et suivi en cours
@@ -106,8 +109,8 @@ enum {
   ID_LANG = 100, ID_CAMTYPE, ID_CAM, ID_CAM_REFRESH, ID_CAMR_REFRESH, ID_EYEL_REFRESH, ID_EYER_REFRESH, ID_MOUTH_REFRESH, ID_CAMR, ID_CAMHINT, ID_MODE, ID_W, ID_H, ID_FPS, ID_BACKEND, ID_MFDIRECT, ID_CAMROLL, ID_TRACKMODE, ID_MONODEPTH,
   ID_PORT, ID_PORT_REFRESH, ID_CALDIR, ID_CALBROWSE, ID_BASE, ID_IMUSTAT, ID_MOUNTMSG,
   ID_UDP, ID_SHARE, ID_BLE, ID_AUTOTRACK,
-  ID_EYEBOTH, ID_EYESWAP, ID_EYEL, ID_EYER, ID_EYELROT, ID_EYERROT, ID_EYEMODE, ID_EYEFPS, ID_EYEBACK, ID_EYE_CAL, ID_EYE_RECENTER, ID_EYE_CLEAR, ID_EYE_FOV, ID_EYESTAT,
-  ID_MOUTHCAM, ID_MOUTHROT, ID_MOUTHMODE, ID_MOUTHFPS, ID_MOUTHBACK, ID_MC_SESSION, ID_MC_NEUTRAL, ID_MC_CLEAR, ID_MOUTHSTAT,
+  ID_EYEBOTH, ID_EYESWAP, ID_EYEL, ID_EYER, ID_EYELROT, ID_EYERROT, ID_EYEMODE, ID_EYEFPS, ID_EYEBACK, ID_EYESTAT,
+  ID_MOUTHCAM, ID_MOUTHROT, ID_MOUTHMODE, ID_MOUTHFPS, ID_MOUTHBACK, ID_MOUTHSTAT,
   ID_PV_CAM, ID_PV_EYE, ID_PVW_CAM, ID_PVW_EYE, ID_PVW_IMU, ID_PVW_TRK,
   ID_THREADS, ID_KEEP,
   ID_A_RESTART, ID_A_FLOOR, ID_A_YAW, ID_A_SWAP, ID_A_CHECK,
@@ -116,7 +119,7 @@ enum {
   ID_CAL_PRESET, ID_CAL_TOTAL, ID_CAL_HINT, ID_CAL_SQ, ID_CAL_EXTXT, ID_CAL_INFO, ID_CZ_AUTO, ID_CZ_VAL, ID_CZ_SET, ID_CZ_RESET, ID_CAL_START, ID_CAL_IMPORT, ID_CAL_STATUS,
   ID_CAL_MSG, ID_CAL_TIPT, ID_CAL_TIPB, ID_CAL_CALC, ID_CAL_FULL, ID_DIST, ID_DIST_ZERO, ID_REALDIST, ID_SCALEFIX, ID_CAL_SWAP, ID_CAL_CANCEL, ID_CAL_COMP, ID_CAL_RES, ID_CAL_WARN, ID_CAL_RNOTE, ID_CAL_APPLY, ID_CAL_TOVERIFY, ID_CAL_REDO,
   ID_CAL_VTXT, ID_CAL_VDIST, ID_CAL_VMEASURE, ID_CAL_VFIX, ID_CAL_VBACK,
-  ID_CAL_GFX_BAR, ID_CAL_GFX_PV, ID_CAL_GFX_TIP, ID_CAL_GFX_GOALS, ID_CAL_GFX_EX, ID_CAL_GFX_PV2, ID_CAL_GFX_VB,
+  ID_CAL_GFX_BAR, ID_CAL_GFX_PV, ID_CAL_GFX_TIP, ID_CAL_GFX_GOALS, ID_CAL_GFX_EX, ID_CAL_GFX_PV2, ID_CAL_GFX_VB, ID_HDR, ID_FTR,
   ID_NAV0 = 300   // 8 pages : ID_NAV0 .. ID_NAV0 + 7
 };
 const int ID_HELPQ0 = 600;   // boutons « ? » des cartes : ID_HELPQ0 + numéro de diapositive d'aide
@@ -831,7 +834,6 @@ void ConfigToFields() {
   g_eyeMode.stale = true;
   FillModeCombo(g_eyeMode, ID_EYEMODE);   // seulement le mode enregistré : les modes sont lus à l'ouverture de la page (pas de lecture des caméras au démarrage)
   UpdateEyeEnable();
-  SetText(ID_EYE_FOV, std::to_wstring(CfgInt("app_calfov", 60)));
 
   SetText(ID_MOUTHFPS, std::to_wstring(CfgInt("mouthfps", 60)));
   SetSel(ID_MOUTHBACK, CfgInt("mouthbackend", 0) == 1 ? 1 : 0);
@@ -937,14 +939,13 @@ std::string TrackerSig() {
 }
 
 bool SaveFields() {
-  int w, h, f, udp, efps, mfps, fov, thr;
+  int w, h, f, udp, efps, mfps, thr;
   if (!ReadInt(ID_W, 320, 8000, L"Largeur", L"Width", &w)) return false;
   if (!ReadInt(ID_H, 240, 4000, L"Hauteur", L"Height", &h)) return false;
   if (!ReadInt(ID_FPS, 5, 240, L"Cadence", L"Frame rate", &f)) return false;
   if (!ReadInt(ID_UDP, 0, 65535, L"Port UDP", L"UDP port", &udp)) return false;
   if (!ReadInt(ID_EYEFPS, 10, 240, L"Cadence des yeux", L"Eye frame rate", &efps)) return false;
   if (!ReadInt(ID_MOUTHFPS, 10, 120, L"Cadence de la bouche", L"Mouth frame rate", &mfps)) return false;
-  if (!ReadInt(ID_EYE_FOV, 10, 150, L"Champ de vision de l'écran", L"Screen field of view", &fov)) return false;
   if (!ReadInt(ID_THREADS, 1, 16, L"Threads de calcul", L"Compute threads", &thr)) return false;
   int mdepth = 150;
   if (!ReadInt(ID_MONODEPTH, 30, 1000, L"Profondeur supposée", L"Assumed depth", &mdepth)) return false;
@@ -973,7 +974,6 @@ bool SaveFields() {
   g_cfg["autotrack"] = IsChecked(ID_AUTOTRACK) ? "1" : "0";
   WriteTrackerKeys(efps, mfps);
   g_cfg.erase("windows");   // ancienne option : les fenêtres OpenCV n'existent plus
-  g_cfg["app_calfov"] = std::to_string(fov);
   g_cfg["app_ble"] = IsChecked(ID_BLE) ? "1" : "0";
   g_cfg["app_cvthreads"] = std::to_string(thr);
   g_cfg["app_keep"] = IsChecked(ID_KEEP) ? "1" : "0";
@@ -1087,7 +1087,13 @@ void ApplyTheme() {
   RedrawWindow(g_wnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
 }
 
-RECT CardRect(const Card& c) { RECT r = {S(c.x), S(c.y), S(c.x + c.w), S(c.y + c.h)}; return r; }
+bool ScrollThumb(RECT* track, RECT* thumb);   // glissière de défilement (défini plus bas)
+
+RECT CardRect(const Card& c) {
+  RECT r = {S(c.x), S(c.y), S(c.x + c.w), S(c.y + c.h)};
+  if (c.page >= 0 && c.page < 8) OffsetRect(&r, 0, -g_scrollPx[c.page]);
+  return r;
+}
 
 // Le contrôle est-il posé sur une carte de la page affichée ? (son fond est alors celui de la carte)
 bool OnCard(HWND ctl) {
@@ -1134,6 +1140,11 @@ void PaintChrome(HDC dc) {
     SetTextColor(dc, g_pal.text);
     RECT tr = {S(c.x + 20), S(c.y + 10), S(c.x + c.w - 20), S(c.y + 38)};
     DrawTextW(dc, Tr(c.fr, c.en), -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
+  }
+  RECT tk, th;
+  if (ScrollThumb(&tk, &th)) {   // glissière de défilement (la page est plus longue que la fenêtre)
+    FillRound(dc, tk, S(5), g_pal.card, g_pal.card, false);
+    FillRound(dc, th, S(5), g_pal.dim, g_pal.dim, false);
   }
 }
 
@@ -1246,11 +1257,97 @@ bool FontExists(const wchar_t* face) {
 
 void CalApplyStep();   // page Calibration : montre les contrôles de l'étape en cours (défini plus bas)
 
+// ------------------------------------------------------------------ défilement vertical d'une page (molette, glissière à droite)
+// Tout est posé à la main à des coordonnées fixes : défiler = déplacer d'autant tous les contrôles et les cartes de la page. Le bandeau du haut (titre) et celui du bas
+// (Enregistrer, état) sont des fenêtres posées par-dessus : ce qui sort de la zone visible passe derrière elles.
+const int kViewTop = 58, kViewBot = 698, kSbX = 922, kSbW = 10;   // zone qui défile (96 ppp) et glissière
+
+int ScrollMax() {
+  int bottom = 0;
+  for (const auto& pc : g_pageCtl) {
+    if (pc.second != g_page || !IsWindowVisible(pc.first)) continue;
+    RECT r;
+    GetWindowRect(pc.first, &r);
+    POINT p = {r.left, r.bottom};
+    ScreenToClient(g_wnd, &p);
+    bottom = std::max<int>(bottom, p.y);
+  }
+  for (const auto& c : g_cards) {
+    if (!CardShown(c)) continue;
+    const RECT cr = CardRect(c);
+    bottom = std::max<int>(bottom, cr.bottom);
+  }
+  const int total = bottom + g_scrollPx[g_page] + S(12);   // bas du contenu quand la page n'est pas décalée
+  return std::max(0, total - S(kViewBot));
+}
+
+// Glissière : piste et curseur (en pixels écran) ; faux si la page tient entièrement dans la fenêtre.
+bool ScrollThumb(RECT* track, RECT* thumb) {
+  const int mx = ScrollMax();
+  if (mx <= 0) return false;
+  const int top = S(kViewTop + 6), bot = S(kViewBot - 6);
+  const int len = bot - top;
+  const int view = S(kViewBot - kViewTop);
+  const int tl = std::max(S(36), (int)((double)len * view / (view + mx)));
+  const int pos = top + (int)((double)(len - tl) * g_scrollPx[g_page] / mx);
+  if (track) { track->left = S(kSbX); track->right = S(kSbX + kSbW); track->top = top; track->bottom = bot; }
+  if (thumb) { thumb->left = S(kSbX); thumb->right = S(kSbX + kSbW); thumb->top = pos; thumb->bottom = pos + tl; }
+  return true;
+}
+
+void ApplyScroll(int want) {
+  const int mx = ScrollMax();
+  want = std::min(std::max(want, 0), mx);
+  const int dy = g_scrollPx[g_page] - want;   // > 0 : le contenu descend
+  if (dy != 0) {
+    HDWP dwp = BeginDeferWindowPos((int)g_pageCtl.size() + 1);
+    for (const auto& pc : g_pageCtl) {
+      if (pc.second != g_page) continue;
+      RECT r;
+      GetWindowRect(pc.first, &r);
+      POINT p = {r.left, r.top};
+      ScreenToClient(g_wnd, &p);
+      if (dwp) { HDWP n = DeferWindowPos(dwp, pc.first, nullptr, p.x, p.y + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); if (n) dwp = n; }
+    }
+    if (dwp) EndDeferWindowPos(dwp);
+    g_scrollPx[g_page] = want;
+  }
+  RedrawWindow(g_wnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+}
+
 void ShowPage(int p) {
   g_page = std::min(std::max(p, 0), kNavCount - 1);
   for (const auto& pc : g_pageCtl) ShowWindow(pc.first, (pc.second < 0 || pc.second == g_page) ? SW_SHOW : SW_HIDE);
   if (g_page == PG_CALIB) CalApplyStep();
+  ApplyScroll(g_scrollPx[g_page]);   // la page peut être plus courte qu'avant (étape de calibration, langue) : on remet le décalage dans les limites
+  if (g_hdr) InvalidateRect(g_hdr, nullptr, FALSE);
   RedrawWindow(g_wnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+}
+
+// Glissière tirée à la souris : y (pixels de la fenêtre) -> décalage de la page.
+void ScrollDragTo(int y) {
+  RECT tk, th;
+  if (!ScrollThumb(&tk, &th)) return;
+  const int tl = th.bottom - th.top, span = (tk.bottom - tk.top) - tl;
+  if (span <= 0) return;
+  ApplyScroll((int)std::lround((double)(y - tk.top - tl / 2) / span * ScrollMax()));
+}
+
+// Molette sur une liste déroulante fermée : elle ferait changer le choix (une caméra !) au lieu de faire défiler la page. On la passe à la fenêtre.
+LRESULT CALLBACK ComboWheelProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
+  if (m == WM_MOUSEWHEEL && !SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0)) return SendMessageW(g_wnd, WM_MOUSEWHEEL, w, l);
+  return DefSubclassProc(h, m, w, l);
+}
+
+// Dessin des deux bandeaux fixes (SS_OWNERDRAW).
+void PaintCover(const DRAWITEMSTRUCT* d) {
+  FillRect(d->hDC, &d->rcItem, g_brBg);
+  if (d->CtlID != ID_HDR) return;
+  SetBkMode(d->hDC, TRANSPARENT);
+  SelectObject(d->hDC, g_fontBig);
+  SetTextColor(d->hDC, g_pal.text);
+  RECT r = {d->rcItem.left + S(8), S(14), d->rcItem.right, S(52)};
+  DrawTextW(d->hDC, Tr(kNavFr[g_page], kNavEn[g_page]), -1, &r, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
 }
 
 void OnPageChanged();   // défini plus bas (aperçus, mode services)
@@ -1269,15 +1366,6 @@ bool g_pvOn[3] = {false, false, false};        // aperçus demandés par l'utili
 std::string g_lastImu, g_lastMount, g_lastEye, g_lastMouth;   // derniers messages du journal (affichés dans leur page)
 
 
-// Étalonnage des yeux sur l'écran (fenêtre plein écran)
-struct CalState {
-  bool active = false, begun = false, solved = false;
-  HWND wnd = nullptr;
-  DWORD start = 0, endAt = 0;   // start : instant du premier point
-  int pointSent = -1;
-  double fov = 60;
-};
-CalState g_cal;
 
 // Page Calibration de la caméra : tout le calcul est fait par ar6dof_probe (calib_session.h) ; la page commande par UDP et lit les deux fichiers d'état.
 struct CalPage {
@@ -1520,7 +1608,6 @@ int g_pvSrc = 0, g_pvActive = 0;
 DWORD g_pvLastReq = 0;
 
 int WantedSource() {
-  if (g_cal.active) return 2;
   if (g_page == PG_CAM && g_pvOn[0]) return 1;
   if (g_page == PG_FACE && g_pvOn[1]) return 6;   // les 3 flux (yeux + bouche) dans une seule image
   if (g_page == PG_SENSORS && GetSel(ID_PORT) > 0) return 4;   // graphique de l'IMU : automatique dans la page Capteurs
@@ -1714,163 +1801,6 @@ void TogglePreview(int idx) {
   OnFastTick();
 }
 
-// ------------------------------------------------------------------ étalonnage des yeux sur l'écran (9 points, fenêtre plein écran)
-const double kPi = 3.14159265358979323846;
-const double kCalPts[9][2] = {{0.5, 0.5}, {0.1, 0.1}, {0.9, 0.1}, {0.1, 0.9}, {0.9, 0.9}, {0.5, 0.1}, {0.5, 0.9}, {0.1, 0.5}, {0.9, 0.5}};
-const DWORD kCalPrep = 3500, kCalSettle = 900, kCalCollect = 800, kCalPer = 2000;
-
-void EndEyeCal(bool cancel) {
-  if (cancel && g_cal.active && !g_cal.solved) SendUdp(9884, "CAL_CANCEL\n");
-  g_cal.active = false;
-  HWND w = g_cal.wnd;
-  g_cal.wnd = nullptr;
-  if (w) DestroyWindow(w);
-}
-
-LRESULT CALLBACK CalProc(HWND h, UINT m, WPARAM w, LPARAM l) {
-  switch (m) {
-    case WM_ERASEBKGND:
-      return 1;
-    case WM_SETCURSOR:
-      SetCursor(LoadCursorW(nullptr, IDC_ARROW));
-      return TRUE;
-    case WM_KEYDOWN:
-      if (w == VK_ESCAPE) EndEyeCal(true);
-      return 0;
-    case WM_RBUTTONDOWN:
-      EndEyeCal(true);
-      return 0;
-    case WM_TIMER: {
-      if (!g_cal.active) return 0;
-      const DWORD now = GetTickCount();
-      const LONG el = (LONG)(now - g_cal.start);
-      if (!g_cal.begun && el >= -500) { SendUdp(9884, "CAL_BEGIN\n"); g_cal.begun = true; }
-      const int idx = el >= 0 ? (int)(el / (LONG)kCalPer) : -1;
-      if (g_cal.begun && idx >= 0 && idx < 9 && idx > g_cal.pointSent) {
-        g_cal.pointSent = idx;
-        RECT rc;
-        GetClientRect(h, &rc);
-        const double tx = std::tan(g_cal.fov * kPi / 360.0), ty = tx * (double)rc.bottom / std::max(1L, rc.right);
-        const double u = (kCalPts[idx][0] - 0.5) * 2.0, v = (0.5 - kCalPts[idx][1]) * 2.0;   // yaw > 0 : à droite, pitch > 0 : en haut
-        char b[96];
-        std::snprintf(b, sizeof(b), "CAL_POINT %.3f %.3f %u %u\n", std::atan(u * tx) * 180.0 / kPi, std::atan(v * ty) * 180.0 / kPi, (unsigned)kCalSettle,
-                      (unsigned)kCalCollect);
-        SendUdp(9884, b);
-      }
-      if (!g_cal.solved && el >= (LONG)(9 * kCalPer + 300)) {
-        SendUdp(9884, "CAL_SOLVE\n");
-        g_cal.solved = true;
-        g_cal.endAt = now + 1500;
-      }
-      if (g_cal.solved && (LONG)(now - g_cal.endAt) >= 0) { EndEyeCal(false); return 0; }
-      InvalidateRect(h, nullptr, FALSE);
-      return 0;
-    }
-    case WM_PAINT: {
-      PAINTSTRUCT ps;
-      HDC dc = BeginPaint(h, &ps);
-      RECT rc;
-      GetClientRect(h, &rc);
-      HDC mem = CreateCompatibleDC(dc);
-      HBITMAP bmp = CreateCompatibleBitmap(dc, rc.right, rc.bottom);
-      HGDIOBJ old = SelectObject(mem, bmp);
-      FillRect(mem, &rc, (HBRUSH)GetStockObject(BLACK_BRUSH));
-      SetBkMode(mem, TRANSPARENT);
-      SelectObject(mem, g_fontTitle);
-      const LONG el = (LONG)(GetTickCount() - g_cal.start);
-      std::wstring msg;
-      if (el < 0) {
-        msg = Tr(L"Ouverture des caméras… tiens la tête droite, face à l'écran", L"Opening the cameras… keep your head straight, facing the screen");
-      } else if (g_cal.solved) {
-        msg = Tr(L"Calcul de l'étalonnage…", L"Computing the calibration…");
-      } else {
-        const int idx = std::min(8, (int)(el / (LONG)kCalPer));
-        const LONG ph = el % (LONG)kCalPer;
-        const double px = kCalPts[idx][0] * rc.right, py = kCalPts[idx][1] * rc.bottom;
-        const double t = std::min(1.0, (double)ph / (double)(kCalSettle + kCalCollect));
-        const int R = S(30), r = (int)(S(22) * (1.0 - t) + S(5) * t);
-        HBRUSH none = (HBRUSH)GetStockObject(NULL_BRUSH);
-        HPEN ring = CreatePen(PS_SOLID, std::max(2, S(3)), g_accent);
-        HGDIOBJ op = SelectObject(mem, ring), ob = SelectObject(mem, none);
-        Ellipse(mem, (int)px - R, (int)py - R, (int)px + R, (int)py + R);
-        SelectObject(mem, op);
-        SelectObject(mem, ob);
-        DeleteObject(ring);
-        HBRUSH dot = CreateSolidBrush(RGB(255, 255, 255));
-        HGDIOBJ ob2 = SelectObject(mem, dot);
-        HGDIOBJ op2 = SelectObject(mem, GetStockObject(NULL_PEN));
-        Ellipse(mem, (int)px - r, (int)py - r, (int)px + r, (int)py + r);
-        SelectObject(mem, ob2);
-        SelectObject(mem, op2);
-        DeleteObject(dot);
-        msg = std::wstring(Tr(L"Regarde le point sans bouger la tête", L"Look at the dot without moving your head")) + L"  (" + std::to_wstring(idx + 1) + L" / 9)";
-      }
-      SetTextColor(mem, RGB(210, 210, 210));
-      RECT tr = {0, rc.bottom - S(90), rc.right, rc.bottom - S(50)};
-      DrawTextW(mem, msg.c_str(), -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
-      SelectObject(mem, g_font);
-      SetTextColor(mem, RGB(130, 130, 130));
-      RECT hr = {0, rc.bottom - S(50), rc.right, rc.bottom - S(20)};
-      DrawTextW(mem, Tr(L"Échap ou clic droit pour annuler", L"Esc or right-click to cancel"), -1, &hr, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
-      BitBlt(dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
-      SelectObject(mem, old);
-      DeleteObject(bmp);
-      DeleteDC(mem);
-      EndPaint(h, &ps);
-      return 0;
-    }
-    case WM_DESTROY:
-      KillTimer(h, 7);
-      if (g_cal.active) { g_cal.active = false; g_cal.wnd = nullptr; }
-      return 0;
-  }
-  return DefWindowProcW(h, m, w, l);
-}
-
-void StartEyeCal() {
-  if (g_cal.active) return;
-  int fov = 60;
-  if (!ReadInt(ID_EYE_FOV, 10, 150, L"Champ de vision de l'écran", L"Screen field of view", &fov)) return;
-  if (GetSel(ID_EYEL) <= 0 && (IsChecked(ID_EYEBOTH) || GetSel(ID_EYER) <= 0)) {
-    MessageBoxW(g_wnd, Tr(L"Choisis au moins une caméra d'œil (laisse « Aucune » sur l'autre pour ne suivre qu'un œil).",
-                          L"Pick at least one eye camera (leave the other on “None” to track a single eye)."),
-                Tr(L"Étalonnage des yeux", L"Eye calibration"), MB_OK | MB_ICONINFORMATION);
-    return;
-  }
-  const DWORD delay = EnsureProbe();
-  QueueUdp(9884, "EYE 1\n", delay);
-  g_cal = CalState();
-  g_cal.fov = fov;
-  g_cal.active = true;
-  g_cal.start = GetTickCount() + delay + kCalPrep;
-  MONITORINFO mi;
-  memset(&mi, 0, sizeof(mi));
-  mi.cbSize = sizeof(mi);
-  GetMonitorInfoW(MonitorFromWindow(g_wnd, MONITOR_DEFAULTTONEAREST), &mi);
-  g_cal.wnd = CreateWindowExW(WS_EX_TOPMOST, L"AR6Cal", L"", WS_POPUP | WS_VISIBLE, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
-                              mi.rcMonitor.bottom - mi.rcMonitor.top, g_wnd, nullptr, GetModuleHandleW(nullptr), nullptr);
-  if (!g_cal.wnd) { g_cal.active = false; return; }
-  SetTimer(g_cal.wnd, 7, 30, nullptr);
-  SetForegroundWindow(g_cal.wnd);
-  SetFocus(g_cal.wnd);
-}
-
-// Suivi du visage appris (page Face tracking) : séance guidée de ~2 min 40 (la sonde dit les consignes à voix haute et fait un bip), ou refaire seulement le visage neutre.
-// cmd : "FACE_SESSION 1", "FNEUTRAL" ou "FACE_CLEAR" (commandes UDP 9887).
-void FaceCmd(const char* cmd, bool showMouth) {
-  if (GetSel(ID_MOUTHCAM) <= 0) {
-    MessageBoxW(g_wnd, Tr(L"Choisis d'abord la caméra de la bouche (carte « Caméras »).",
-                          L"First pick the mouth camera (“Cameras” card)."),
-                Tr(L"Suivi du visage", L"Face tracking"), MB_OK | MB_ICONINFORMATION);
-    return;
-  }
-  if (showMouth) g_pvOn[1] = true;   // la séance se suit sur l'aperçu des 3 flux
-  ApplyLiveConfig();
-  const DWORD delay = EnsureProbe();
-  QueueUdp(9887, std::string(cmd) + "\n", delay + 300);
-  OnFastTick();
-}
-
 // ------------------------------------------------------------------ page Calibration de la caméra (les calculs sont faits par ar6dof_probe ; ici : commandes UDP + lecture des fichiers d'état)
 // Étapes : préparation (mire, mode caméra, zoom du mode) -> capture guidée (aperçu, coins détectés, pose « fantôme », barre de progression) -> calcul -> résultat noté
 // -> vérification à la règle. Fichiers lus (dans le dossier de l'exe) : calib_status.json (5 fois par seconde au plus) et calib_info.json.
@@ -1963,19 +1893,12 @@ void CalUpdateUi() {
   SetTextIfChanged(H(ID_CAL_START), run ? Tr(L"▶  Commencer la calibration", L"▶  Start the calibration") : Tr(L"▶  Démarrer le suivi et commencer", L"▶  Start tracking and begin"));
   EnableWindow(H(ID_CAL_START), !g_cp.starting);
 
-  // capture
+  // capture : un seul message qui ne change presque pas (la mire reste « détectée » 1,2 s après la dernière détection : pas de clignotement)
   if (g_cp.step == kCapture) {
-    std::wstring msg;
-    if (GetTickCount() < g_cp.flashUntil) msg = Tr(L"Vue enregistrée !", L"View saved!");
-    else msg = Pick(MessageText(s.msg), g_en);
-    CalText(ID_CAL_MSG, msg);
-    int n = 0;
-    const GoalInfo* g = Goals(&n);
-    const bool has = s.goal >= 0 && s.goal < n;
-    CalText(ID_CAL_TIPT, has ? Pick(g[s.goal].title, g_en) : Tr(L"Tout est couvert !", L"Everything is covered!"));
-    CalText(ID_CAL_TIPB, has ? Pick(g[s.goal].tip, g_en)
-                             : Tr(L"Tu as montré la mire sous tous les angles. Tu peux lancer le calcul, ou continuer quelques vues pour plus de précision.",
-                                  L"You have shown the board from every angle. You can run the computation, or keep going a few views for more precision."));
+    const bool critical = s.msg == "order" || s.msg == "swapped" || s.msg == "parity" || s.msg == "edge" || s.msg == "small" || s.msg == "full";
+    const bool hold = GetTickCount() < g_cp.flashUntil && !critical;
+    CalText(ID_CAL_MSG, Pick(MessageText(hold ? std::string("found") : s.msg), g_en));
+    SetTextIfChanged(H(ID_CAL_CALC), s.ready ? Tr(L"▶  Calibrer (prêt)", L"▶  Calibrate (ready)") : Tr(L"Calibrer maintenant", L"Calibrate now"));
     EnableWindow(H(ID_CAL_CALC), s.views >= 10);
   }
 
@@ -2045,7 +1968,6 @@ void CalUpdateUi() {
     EnableWindow(H(ID_CAL_VFIX), off);
   }
   InvalidateRect(H(ID_CAL_GFX_BAR), nullptr, FALSE);
-  InvalidateRect(H(ID_CAL_GFX_TIP), nullptr, FALSE);
   InvalidateRect(H(ID_CAL_GFX_GOALS), nullptr, FALSE);
   InvalidateRect(H(ID_CAL_GFX_EX), nullptr, FALSE);
   InvalidateRect(H(ID_CAL_GFX_VB), nullptr, FALSE);
@@ -2062,6 +1984,7 @@ void CalSetStep(int step) {
   g_calStep = step;
   g_cp.step = step;
   CalApplyStep();
+  if (g_page == PG_CALIB) ApplyScroll(0);   // nouveau contenu : on repart du haut
   OnFastTick();   // l'aperçu de la caméra démarre ou s'arrête selon l'étape
 }
 
@@ -2077,7 +2000,7 @@ void CalPoll(bool force = false) {
   if (g_procs.full && ReadShared(ExeDir() + L"\\calib_status.json", txt, &ft) && (force || CompareFileTime(&ft, &g_cp.stStamp) != 0)) {
     Status n;
     if (ParseStatus(txt, n)) {
-      if (n.acceptSeq != g_cp.st.acceptSeq && g_cp.lastAccept >= 0 && n.state == "capture") g_cp.flashUntil = now + 1200;
+      if (n.state == "capture" && n.foundL && n.foundR) g_cp.flashUntil = now + 1200;   // mire vue des deux côtés : le message reste stable un instant
       g_cp.lastAccept = n.acceptSeq;
       g_cp.st = n;
       g_cp.stStamp = ft;
@@ -2219,18 +2142,6 @@ void DrawBoard(HDC dc, const calview::Pose& pose, int sx, int sy, const RECT& rc
   if (pen) DeleteObject(pen);
 }
 
-calview::Pose GoalPose(int goal) {
-  calview::Pose p;
-  int n = 0;
-  const calview::GoalInfo* g = calview::Goals(&n);
-  if (goal >= 0 && goal < n) {
-    p.px = g[goal].px; p.py = g[goal].py; p.size = g[goal].size; p.yaw = g[goal].yaw; p.pitch = g[goal].pitch; p.roll = g[goal].roll;
-  } else {
-    p.size = 0.6;
-  }
-  return p;
-}
-
 void BoardSquares(int* sx, int* sy) {
   if (g_cp.st.cols > 0 && g_cp.st.rows > 0 && (g_cp.step == calview::kCapture || g_cp.step == calview::kVerify)) { *sx = g_cp.st.cols + 1; *sy = g_cp.st.rows + 1; return; }
   int n = 0;
@@ -2240,7 +2151,7 @@ void BoardSquares(int* sx, int* sy) {
   *sy = p[i].sy;
 }
 
-void DrawCameraView(HDC dc, const RECT& rc, bool ghost) {
+void DrawCameraView(HDC dc, const RECT& rc) {
   using namespace calview;
   const int W = rc.right - rc.left, Hh = rc.bottom - rc.top;
   const bool have = g_pvHave && g_pvSrc == 1 && WantedSource() == 1 && g_pvBuf.size() >= (size_t)kPvW * kPvH * 4;
@@ -2271,23 +2182,6 @@ void DrawCameraView(HDC dc, const RECT& rc, bool ghost) {
   const EyeRect e = PreviewEye(s.imgW, s.imgH, s.swapEyes);
   const double sxw = (double)W / kPvW, syh = (double)Hh / kPvH;
   RECT er = {rc.left + (LONG)std::lround(e.x * sxw), rc.top + (LONG)std::lround(e.y * syh), rc.left + (LONG)std::lround((e.x + e.w) * sxw), rc.top + (LONG)std::lround((e.y + e.h) * syh)};
-  if (ghost && s.state == "capture") {   // pose à reproduire : contour de la mire sur l'œil « gauche » de la sonde
-    int sqx = 0, sqy = 0;
-    BoardSquares(&sqx, &sqy);
-    DrawBoard(dc, GoalPose(s.goal), sqx, sqy, er, 0, 0, false, RGB(255, 200, 0), 1, true);
-    Pose pg = GoalPose(s.goal);
-    HPEN pen = CreatePen(PS_SOLID, 2, RGB(255, 200, 0));
-    HGDIOBJ op = SelectObject(dc, pen);
-    const double cxs[5] = {-1, 1, 1, -1, -1}, cys[5] = {-1, -1, 1, 1, -1};
-    for (int k = 0; k < 5; k++) {
-      double ox, oy;
-      ProjectBoard(pg, sqx, sqy, cxs[k], cys[k], er.left, er.top, er.right - er.left, er.bottom - er.top, ox, oy);
-      if (k == 0) MoveToEx(dc, (int)std::lround(ox), (int)std::lround(oy), nullptr);
-      else LineTo(dc, (int)std::lround(ox), (int)std::lround(oy));
-    }
-    SelectObject(dc, op);
-    DeleteObject(pen);
-  }
   const int n = (int)s.corners.size() / 2;
   if (n > 0 && s.foundL && (s.state == "capture" || s.state == "done")) {
     HBRUSH b = CreateSolidBrush(s.foundR ? RGB(50, 255, 90) : RGB(255, 190, 25));
@@ -2298,13 +2192,6 @@ void DrawCameraView(HDC dc, const RECT& rc, bool ghost) {
       FillRect(dc, &d, b);
     }
     DeleteObject(b);
-  }
-  if (ghost) {   // séparation entre les deux yeux + rappel de ce qui est l'œil « gauche »
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, RGB(255, 255, 255));
-    SelectObject(dc, g_font);
-    RECT t = {er.left + 6, er.top + 4, er.right, er.top + 24};
-    DrawTextW(dc, Tr(L"œil gauche (calcul)", L"left eye (used)"), -1, &t, DT_SINGLELINE | DT_LEFT | DT_NOPREFIX);
   }
 }
 
@@ -2329,8 +2216,7 @@ LRESULT CALLBACK CalGfxProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     std::wstring text;
     if (g_cp.step == kCapture) {
       v = s.progress;
-      text = std::wstring(Tr(L"Progression ", L"Progress ")) + Dec(v * 100, 0) + L" %   ·   " + std::to_wstring(s.views) + Tr(L" vues / ", L" views / ") + std::to_wstring(s.target) + L"   ·   " +
-             std::to_wstring(PopCount(s.goalsDone)) + Tr(L" poses sur ", L" poses of ") + std::to_wstring(s.goalCount);
+      text = std::to_wstring(s.views) + Tr(L" vues enregistrées", L" views recorded") + L"   ·   " + Tr(L"Progression ", L"Progress ") + Dec(v * 100, 0) + L" %";
     } else if (g_cp.step == kCompute) {
       v = s.cprogress;
       text = std::wstring(Tr(L"Calcul ", L"Computing ")) + Dec(v * 100, 0) + L" %   ·   " + Pick(StageText(s.stage), g_en);
@@ -2371,44 +2257,44 @@ LRESULT CALLBACK CalGfxProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       RECT t = rc;
       DrawTextW(mem, textOf(ID_CAL_MSG).c_str(), -1, &t, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
     } else {
-      SelectObject(mem, g_fontBig);
-      SetTextColor(mem, g_accent);
-      RECT t = rc;
-      t.bottom = t.top + (rc.bottom - rc.top) / 4;
-      DrawTextW(mem, textOf(ID_CAL_TIPT).c_str(), -1, &t, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
       SelectObject(mem, g_fontTitle);
       SetTextColor(mem, g_pal.text);
       RECT b = rc;
-      b.top = t.bottom;
       DrawTextW(mem, textOf(ID_CAL_TIPB).c_str(), -1, &b, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
     }
-  } else if (kind == 2 || kind == 6) {   // aperçu de la caméra (2 : avec la pose à reproduire, 6 : règle)
-    DrawCameraView(mem, rc, kind == 2);
-  } else if (kind == 3 || kind == 5 || kind == 7) {   // mire en perspective : conseil, exemple à imprimer, schéma de la règle
+  } else if (kind == 2 || kind == 6) {   // aperçu de la caméra (2 : capture, 6 : règle)
+    DrawCameraView(mem, rc);
+  } else if (kind == 5 || kind == 7) {   // mire en perspective : exemple à imprimer, schéma de la règle
     FillRect(mem, &rc, g_brCard);
     RECT inner = {rc.left + S(4), rc.top + S(4), rc.right - S(4), rc.bottom - S(4)};
     FillRound(mem, inner, S(6), g_pal.field, g_pal.border, true);
     int sx = 0, sy = 0;
     BoardSquares(&sx, &sy);
     Pose p;
-    if (kind == 3) p = GoalPose(s.goal);
-    else if (kind == 5) p.size = 0.9;
-    else p.size = 0.62;
+    p.size = kind == 5 ? 0.9 : 0.62;
     DrawBoard(mem, p, sx, sy, inner, RGB(18, 18, 24), RGB(244, 244, 244), true, RGB(120, 120, 120), 1, false);
-  } else if (kind == 4) {   // les 16 poses : faites / en cours / à faire
-    FillRect(mem, &rc, g_brBg);
-    int n = 0;
-    const GoalInfo* g = Goals(&n);
-    const int cols = 4, rows = (n + cols - 1) / cols;
-    const int cw = (rc.right - rc.left) / cols, ch = (rc.bottom - rc.top) / rows;
-    SelectObject(mem, g_font);
-    for (int i = 0; i < n; i++) {
-      const bool done = (s.goalsDone & (1 << i)) != 0;
-      const bool cur = i == s.goal;
-      const std::wstring t = std::wstring(done ? L"[x] " : cur ? L"[>] " : L"[ ] ") + Pick(g[i].name, g_en);
-      RECT r = {rc.left + (i % cols) * cw, rc.top + (i / cols) * ch, rc.left + (i % cols + 1) * cw - S(4), rc.top + (i / cols + 1) * ch};
-      SetTextColor(mem, done ? g_accent : cur ? g_pal.text : g_pal.dim);
-      DrawTextW(mem, t.c_str(), -1, &r, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
+  } else if (kind == 10) {   // jauges de couverture (comme RTAB-Map) : X, Y, taille, inclinaison
+    FillRect(mem, &rc, GetParent(h) == g_calFull ? g_brBg : g_brCard);
+    struct G { const wchar_t* fr; const wchar_t* en; double v; };
+    const G g[4] = {{L"X (gauche / droite)", L"X (left / right)", s.covX}, {L"Y (haut / bas)", L"Y (top / bottom)", s.covY},
+                    {L"Taille (loin / près)", L"Size (far / near)", s.covSize}, {L"Inclinaison de la mire", L"Board tilt", s.covSkew}};
+    const int W = rc.right - rc.left, rowH = (rc.bottom - rc.top) / 4;
+    const int labW = W * 36 / 100, pctW = S(54), bh = std::max(S(10), rowH / 3);
+    SelectObject(mem, g_fontTitle);
+    for (int i = 0; i < 4; i++) {
+      const int y0 = rc.top + i * rowH;
+      RECT lr = {rc.left, y0, rc.left + labW, y0 + rowH};
+      SetTextColor(mem, g_pal.text);
+      DrawTextW(mem, Tr(g[i].fr, g[i].en), -1, &lr, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
+      RECT tr = {rc.left + labW, y0 + (rowH - bh) / 2, rc.right - pctW - S(8), y0 + (rowH - bh) / 2 + bh};
+      FillRound(mem, tr, bh / 2, g_pal.border, g_pal.border, false);
+      const double v = std::min(1.0, std::max(0.0, g[i].v));
+      RECT fr = tr;
+      fr.right = tr.left + std::max<LONG>(bh, (LONG)std::lround((tr.right - tr.left) * v));
+      if (v > 0.001) FillRound(mem, fr, bh / 2, v >= 0.75 ? RGB(60, 200, 100) : g_accent, v >= 0.75 ? RGB(60, 200, 100) : g_accent, false);
+      RECT pr = {rc.right - pctW, y0, rc.right, y0 + rowH};
+      SetTextColor(mem, v >= 0.75 ? RGB(60, 200, 100) : g_pal.text);
+      DrawTextW(mem, (Dec(v * 100.0, 0) + L" %").c_str(), -1, &pr, DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_NOPREFIX);
     }
   }
   BitBlt(dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
@@ -2469,7 +2355,7 @@ void CalOpenFull() {
   GetObjectW(g_fontBig, sizeof(lf), &lf);
   lf.lfHeight = lf.lfHeight * 14 / 10;   // message : encore plus grand que le titre de page
   g_calFullFont = CreateFontIndirectW(&lf);
-  const int mg = S(24), bh = S(44), gh = S(100), msgH = S(64), gap = S(12);
+  const int mg = S(24), bh = S(44), gh = 0, msgH = S(64), gap = S(12);
   auto kid = [&](int kind, int x, int y, int w, int hgt) {
     HWND k = CreateWindowExW(0, L"AR6CalGfx", nullptr, WS_CHILD | WS_VISIBLE, x, y, w, hgt, g_calFull, nullptr, inst, nullptr);
     SetWindowLongPtrW(k, GWLP_USERDATA, kind);
@@ -2489,9 +2375,8 @@ void CalOpenFull() {
   const int ph = pw * 300 / 800;
   g_calFullKid[2] = g_calFullPv = kid(2, mg, y2, pw, ph);
   const int rx = mg + pw + mg, rw = W - rx - mg;
-  g_calFullKid[3] = kid(3, rx, y2, rw, std::min(availH, rw * 3 / 4));
+  g_calFullKid[3] = kid(10, rx, y2, rw, std::min(availH, S(300)));
   g_calFullKid[4] = kid(9, mg, y2 + ph + gap, pw, std::max(S(80), availH - ph - gap));
-  g_calFullKid[5] = kid(4, mg, goalsY, W - 2 * mg, gh);
   const int bw = S(230);
   btn(L"Calculer maintenant", L"Compute now", mg, btnY, bw, bh, ID_CAL_CALC);
   btn(L"Inverser G / D", L"Swap L / R", mg + bw + gap, btnY, S(190), bh, ID_CAL_SWAP);
@@ -2673,7 +2558,7 @@ void UpdateState() {
                                                       : LogToW(g_lastMount));
   SetTextIfChanged(H(ID_EYESTAT), g_lastEye.empty() ? std::wstring(Tr(L"Yeux : aucune mesure pour l'instant.", L"Eyes: nothing measured yet."))
                                                     : LogToW(g_lastEye));
-  SetTextIfChanged(H(ID_MOUTHSTAT), g_lastMouth.empty() ? std::wstring(Tr(L"Bouche : aucune mesure pour l'instant. Lance la séance d'apprentissage (≈ 2 min 40) pour un suivi complet du visage.", L"Mouth: nothing measured yet. Run the learning session (≈ 2 min 40) for full face tracking."))
+  SetTextIfChanged(H(ID_MOUTHSTAT), g_lastMouth.empty() ? std::wstring(Tr(L"Bouche : aucune mesure pour l'instant.", L"Mouth: nothing measured yet."))
                                                         : LogToW(g_lastMouth));
   SetTextIfChanged(H(ID_PV_CAM), g_pvOn[0] ? Tr(L"Arrêter l'aperçu", L"Stop the preview") : Tr(L"Voir l'aperçu", L"Show the preview"));
   SetTextIfChanged(H(ID_PV_EYE), g_pvOn[1] ? Tr(L"Arrêter l'aperçu", L"Stop the preview") : Tr(L"Voir les 3 flux", L"Show the 3 streams"));
@@ -2681,9 +2566,9 @@ void UpdateState() {
   // mode services : lancé seulement quand une page en a besoin, arrêté après 20 s sans besoin
   const int want = WantedSource();
   if (!g_procs.full && !g_procs.svc && !g_startAfterSvc) {
-    if (want || g_cal.active || (g_page == PG_SENSORS && GetSel(ID_PORT) > 0)) StartServices(false);
+    if (want || (g_page == PG_SENSORS && GetSel(ID_PORT) > 0)) StartServices(false);
   } else if (g_procs.svc && !g_startAfterSvc) {
-    const bool needed = want || g_cal.active || g_page == PG_SENSORS || !g_pending.empty();
+    const bool needed = want || g_page == PG_SENSORS || !g_pending.empty();
     if (needed) {
       g_svcIdleSince = 0;
     } else if (g_svcIdleSince == 0) {
@@ -2963,18 +2848,18 @@ void CreateControls() {
   g_buildSteps = 2 | 4 | 8;
   Mk(L"AR6CalGfx", nullptr, nullptr, 0, X, 62, CWd, 34, ID_CAL_GFX_BAR);
 
-  g_buildSteps = 2;   // capture
+  g_buildSteps = 2;   // capture : comme RTAB-Map, on bouge la mire, les vues s'enregistrent toutes seules, quatre jauges montrent ce qui reste à couvrir
   SendMessageW(Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X, 102, CWd, 40, ID_CAL_MSG), WM_SETFONT, (WPARAM)g_fontTitle, TRUE);
   Mk(L"AR6CalGfx", nullptr, nullptr, 0, X, 146, CWd, 259, ID_CAL_GFX_PV);
-  CardBox(L"", L"", X, 412, CWd, 148);
-  Mk(L"AR6CalGfx", nullptr, nullptr, 0, X + 8, 416, 190, 140, ID_CAL_GFX_TIP);
-  SendMessageW(Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + 212, 420, 460, 28, ID_CAL_TIPT), WM_SETFONT, (WPARAM)g_fontTitle, TRUE);
-  Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + 212, 452, 460, 100, ID_CAL_TIPB);
-  Mk(L"AR6CalGfx", nullptr, nullptr, 0, X, 566, CWd, 88, ID_CAL_GFX_GOALS);
-  Button(L"Calculer maintenant", L"Compute now", X, 660, 180, 34, ID_CAL_CALC);
-  Button(L"Inverser G / D", L"Swap L / R", X + 190, 660, 150, 34, ID_CAL_SWAP);
-  Button(L"Plein écran", L"Full screen", X + 350, 660, 160, 34, ID_CAL_FULL);
-  Button(L"Annuler", L"Cancel", X + 520, 660, 172, 34, ID_CAL_CANCEL);
+  CardBox(L"Couverture de l'image", L"Image coverage", X, 412, CWd, 240);
+  Mk(L"AR6CalGfx", nullptr, nullptr, 0, X + PAD, 448, CWd - 2 * PAD, 150, ID_CAL_GFX_GOALS);
+  Mk(L"STATIC", L"Bouge la mire lentement, sans t'arrêter : près, loin, dans les coins, contre les bords, penchée. Les vues s'enregistrent toutes seules. Clique sur Calibrer quand les quatre jauges sont pleines.",
+     L"Move the board slowly without stopping: near, far, in the corners, against the edges, tilted. Views are recorded by themselves. Click Calibrate when the four gauges are full.",
+     SS_LEFT | SS_NOPREFIX, X + PAD, 604, CWd - 2 * PAD, 44, ID_CAL_TIPB);
+  Button(L"Calibrer maintenant", L"Calibrate now", X, 660, 220, 34, ID_CAL_CALC);
+  Button(L"Inverser G / D", L"Swap L / R", X + 230, 660, 150, 34, ID_CAL_SWAP);
+  Button(L"Plein écran", L"Full screen", X + 390, 660, 140, 34, ID_CAL_FULL);
+  Button(L"Annuler", L"Cancel", X + 540, 660, 152, 34, ID_CAL_CANCEL);
 
   g_buildSteps = 4;   // calcul
   CardBox(L"Calcul en cours", L"Computing", X, 110, CWd, 230);
@@ -3067,23 +2952,12 @@ void CreateControls() {
   Combo(X + C0 + 210, 324, 130, ID_EYEBACK);
   Combo(X + C0 + 346, 324, 126, ID_MOUTHBACK);
 
-  CardBox(L"Aperçu et apprentissage", L"Preview and learning", X, 394, CWd, 302, 3);
+  CardBox(L"Aperçu des caméras", L"Camera preview", X, 394, CWd, 270, 3);
   Mk(L"AR6Preview", nullptr, nullptr, 0, X + PAD, 430, CWd - 2 * PAD, 163, ID_PVW_EYE);   // les 3 flux côte à côte : œil gauche | œil droit | bouche (source 6)
-  {
-    const int bw = (CWd - 2 * PAD - 3 * 8) / 4;   // ligne 1 : aperçu + yeux ; ligne 2 : apprentissage du visage + champ de vision
-    const int bx = X + PAD;
-    Button(L"Voir les 3 flux", L"Show the 3 streams", bx, 600, bw, 30, ID_PV_EYE);
-    Button(L"Étalonner (9 points)", L"Calibrate (9 points)", bx + (bw + 8), 600, bw, 30, ID_EYE_CAL);
-    Button(L"Recentrer le regard", L"Recenter the gaze", bx + 2 * (bw + 8), 600, bw, 30, ID_EYE_RECENTER);
-    Button(L"Effacer étalonnage", L"Clear calibration", bx + 3 * (bw + 8), 600, bw, 30, ID_EYE_CLEAR);
-    Button(L"Apprendre le visage (≈ 2 min 40)", L"Learn the face (≈ 2 min 40)", bx, 636, 218, 30, ID_MC_SESSION);
-    Button(L"Refaire le neutre", L"Redo the neutral", bx + 226, 636, 150, 30, ID_MC_NEUTRAL);
-    Button(L"Effacer l'apprentissage", L"Clear the learning", bx + 384, 636, 160, 30, ID_MC_CLEAR);
-    Label(L"FOV (°)", L"FOV (°)", bx + 552, 642, 52);
-    Edit(bx + 608, 638, 44, ID_EYE_FOV, true);
-  }
-  Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + PAD, 670, (CWd - 2 * PAD) / 2 - 6, 24, ID_EYESTAT);
-  Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + PAD + (CWd - 2 * PAD) / 2 + 6, 670, (CWd - 2 * PAD) / 2 - 6, 24, ID_MOUTHSTAT);
+  Button(L"Voir les 3 flux", L"Show the 3 streams", X + PAD, 600, 220, 30, ID_PV_EYE);
+  Label(L"L'étalonnage des yeux et l'apprentissage du visage se font dans le casque (Unity > Appareils), pas ici.", L"Eye calibration and face learning are done in the headset (Unity > Devices), not here.", X + PAD + 236, 606, CWd - 2 * PAD - 236, 20);
+  Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + PAD, 636, (CWd - 2 * PAD) / 2 - 6, 24, ID_EYESTAT);
+  Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + PAD + (CWd - 2 * PAD) / 2 + 6, 636, (CWd - 2 * PAD) / 2 - 6, 24, ID_MOUTHSTAT);
 
   // ---- page 5 : Suivi
   g_buildPage = PG_TRACK;
@@ -3140,6 +3014,16 @@ void CreateControls() {
 
   SetText(ID_REALDIST, L"100");
   g_buildPage = -1;
+
+  // bandeaux fixes posés par-dessus ce qui défile (titre en haut, barre du bas), puis la barre du bas elle-même par-dessus le bandeau
+  g_hdr = Mk(L"STATIC", nullptr, nullptr, SS_OWNERDRAW, 216, 0, kClientW - 216, kViewTop, ID_HDR);
+  g_ftr = Mk(L"STATIC", nullptr, nullptr, SS_OWNERDRAW, 216, kViewBot, kClientW - 216, kClientH - kViewBot, ID_FTR);
+  for (HWND w : {g_hdr, g_ftr, H(ID_SAVE), H(ID_STATUS)}) SetWindowPos(w, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  for (const auto& pc : g_pageCtl) {
+    wchar_t cls[16] = L"";
+    GetClassNameW(pc.first, cls, 16);
+    if (_wcsicmp(cls, L"ComboBox") == 0) SetWindowSubclass(pc.first, ComboWheelProc, 1, 0);
+  }
 }
 
 // Changement de page : l'aperçu de l'ancienne page s'arrête (plus aucune demande envoyée, la sonde le coupe seule), celui de la nouvelle reprend s'il était activé.
@@ -3174,12 +3058,31 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       EndPaint(h, &ps);
       return 0;
     }
+    case WM_MOUSEWHEEL:
+      ApplyScroll(g_scrollPx[g_page] - MulDiv(GET_WHEEL_DELTA_WPARAM(w), S(80), 120));
+      return 0;
+    case WM_LBUTTONDOWN: {
+      RECT tk, th;
+      const POINT pt = {(short)LOWORD(l), (short)HIWORD(l)};
+      if (ScrollThumb(&tk, &th)) {
+        const RECT hit = {tk.left - S(8), tk.top, tk.right + S(4), tk.bottom};
+        if (PtInRect(&hit, pt)) { g_sbDrag = true; SetCapture(h); ScrollDragTo(pt.y); return 0; }
+      }
+      break;
+    }
+    case WM_MOUSEMOVE:
+      if (g_sbDrag) { ScrollDragTo((short)HIWORD(l)); return 0; }
+      break;
+    case WM_LBUTTONUP:
+      if (g_sbDrag) { g_sbDrag = false; ReleaseCapture(); return 0; }
+      break;
     case WM_MEASUREITEM: {
       MEASUREITEMSTRUCT* mi = reinterpret_cast<MEASUREITEMSTRUCT*>(l);
       if (mi->CtlType == ODT_COMBOBOX) { mi->itemHeight = (UINT)S(20); return TRUE; }
       break;
     }
     case WM_DRAWITEM:
+      if (reinterpret_cast<const DRAWITEMSTRUCT*>(l)->CtlType == ODT_STATIC) { PaintCover(reinterpret_cast<const DRAWITEMSTRUCT*>(l)); return TRUE; }
       if (reinterpret_cast<const DRAWITEMSTRUCT*>(l)->CtlType == ODT_COMBOBOX) { DrawCamCombo(reinterpret_cast<const DRAWITEMSTRUCT*>(l)); return TRUE; }
       DrawOwner(reinterpret_cast<const DRAWITEMSTRUCT*>(l));
       return TRUE;
@@ -3263,12 +3166,6 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
           break;
         case ID_PV_CAM: TogglePreview(0); UpdateState(); break;
         case ID_PV_EYE: TogglePreview(1); UpdateState(); break;
-        case ID_EYE_CAL: StartEyeCal(); break;
-        case ID_EYE_RECENTER: QueueUdp(9884, "RECENTER\n", EnsureProbe()); break;
-        case ID_EYE_CLEAR: QueueUdp(9884, "CAL_CLEAR\n", EnsureProbe()); break;
-        case ID_MC_SESSION: FaceCmd("FACE_SESSION 1", true); break;
-        case ID_MC_NEUTRAL: FaceCmd("FNEUTRAL", true); break;
-        case ID_MC_CLEAR: QueueUdp(9887, "FACE_CLEAR\n", EnsureProbe()); break;
         case ID_PORT:
           if (code == CBN_SELCHANGE && !g_loading) ApplyLiveConfig();   // le port choisi sert tout de suite (sonde relancée si besoin)
           break;
@@ -3365,7 +3262,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_TIMER:
       if (w == 3) {
         KillTimer(g_wnd, 3);
-        if (!g_cal.active) HotplugRescan();
+        HotplugRescan();
         return 0;
       }
       if (w == 2) {   // 15 fois par seconde : ne fait rien tant qu'aucun aperçu n'est demandé
@@ -3380,7 +3277,6 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       CalBackground();
       return 0;
     case WM_CLOSE:
-      if (g_cal.active) EndEyeCal(true);
       CalCancelIfOpen(true);
       if (g_running && !IsChecked(ID_KEEP) && g_ourProc) SendCmd('Q');   // arrêt propre du programme que cette fenêtre a lancé
       else if (g_procs.svc) SendCmd('Q');                                 // et du mode services
@@ -3467,13 +3363,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     pc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     pc.lpszClassName = L"AR6Preview";
     RegisterClassW(&pc);
-    WNDCLASSW cc;
-    memset(&cc, 0, sizeof(cc));
-    cc.lpfnWndProc = CalProc;
-    cc.hInstance = inst;
-    cc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    cc.lpszClassName = L"AR6Cal";
-    RegisterClassW(&cc);
     WNDCLASSW gc;   // page Calibration : barre de progression, aperçu, mires dessinées
     memset(&gc, 0, sizeof(gc));
     gc.lpfnWndProc = CalGfxProc;
@@ -3511,8 +3400,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
   SetWindowLongPtrW(H(ID_PVW_TRK), GWLP_USERDATA, 5);
   SetWindowLongPtrW(H(ID_CAL_GFX_BAR), GWLP_USERDATA, 1);    // genre de dessin de chaque fenêtre de la page Calibration (voir CalGfxProc)
   SetWindowLongPtrW(H(ID_CAL_GFX_PV), GWLP_USERDATA, 2);
-  SetWindowLongPtrW(H(ID_CAL_GFX_TIP), GWLP_USERDATA, 3);
-  SetWindowLongPtrW(H(ID_CAL_GFX_GOALS), GWLP_USERDATA, 4);
+  SetWindowLongPtrW(H(ID_CAL_GFX_GOALS), GWLP_USERDATA, 10);   // jauges de couverture
   SetWindowLongPtrW(H(ID_CAL_GFX_EX), GWLP_USERDATA, 5);
   SetWindowLongPtrW(H(ID_CAL_GFX_PV2), GWLP_USERDATA, 6);
   SetWindowLongPtrW(H(ID_CAL_GFX_VB), GWLP_USERDATA, 7);

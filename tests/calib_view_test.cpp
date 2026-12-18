@@ -125,7 +125,7 @@ int main(int argc, char** argv) {
   CHECK(e.w > 0 && e.w <= 400 && e.h > 0 && e.h <= 300 && e.y >= 0 && std::fabs(e.w / e.h - 1600.0 / 600.0) < 0.05, "apercu 3200x600 : %.1f %.1f %.1f %.1f", e.x, e.y, e.w, e.h);
 
   // 7) textes
-  for (const char* m : {"show", "showR", "still", "move", "ok", "edge", "small", "swapped", "order", "parity", "idle"})
+  for (const char* m : {"show", "showR", "found", "full", "ok", "edge", "small", "swapped", "order", "parity", "idle"})
     CHECK(MessageText(m).fr[0] && MessageText(m).en[0], "message %s", m);
   CHECK(Verdict(90).fr[0] && Verdict(10).en[0] && StageText("termine").fr[0] && Num(1.236, 2) == L"1.24", "divers");
 

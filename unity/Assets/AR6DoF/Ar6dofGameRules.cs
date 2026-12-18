@@ -48,7 +48,7 @@ namespace AR6DoF
                     return new[]
                     {
                         P("Utilisation", "Melanger, tourner, resoudre",
-                          "Melanger fait 20 tours au hasard. Les boutons U D L R F B tournent une face dans le sens des aiguilles d'une montre (U haut, D bas, L gauche, R droite, F devant, B derriere) ; avec une apostrophe, dans l'autre sens. Resoudre calcule une solution d'environ 25 mouvements et la joue sous tes yeux : Pause la fige n'importe quand (meme en plein tour), Reprendre repart, Stop l'arrete. Le curseur regle la vitesse, et les compteurs donnent le nombre de mouvements joues par toi, par le melange et par le solveur. Le patron a plat montre les six faces, vues de l'exterieur.")
+                          "Glisse sur une face du cube pour tourner sa couche : elle suit ta main puis se cale au quart de tour le plus proche (un glissement trop court la remet en place). Glisse a cote du cube, ou sur une couche du milieu, pour faire pivoter le cube entier. Melanger fait 20 tours au hasard. Resoudre calcule une solution d'environ 25 mouvements et la joue sous tes yeux : Pause la fige n'importe quand (meme en plein tour), Reprendre repart, Stop l'arrete. Le curseur regle la vitesse, et les compteurs donnent le nombre de mouvements joues par toi, par le melange et par le solveur.")
                     };
 
                 case "dice":

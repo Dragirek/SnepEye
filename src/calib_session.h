@@ -5,8 +5,9 @@
 // Ce qui la rend plus fiable qu'une calibration « à la main » :
 //  - elle se fait DANS le mode caméra utilisé pour le suivi (résolution et cadence réelles) : plus de mise à l'échelle d'une calibration
 //    faite dans un autre mode, qui fausse les distances si ce mode recadre l'image au lieu de la réduire ;
-//  - la détection des coins est sous-pixel (findChessboardCornersSB) et la mire doit être immobile pendant la prise ;
-//  - des objectifs de poses (centre, coins, inclinaisons, près, loin, rotation) garantissent la couverture de toute l'image ;
+//  - la détection des coins est sous-pixel (findChessboardCornersSB) ; la capture est CONTINUE, comme celle de RTAB-Map : on déplace la mire
+//    et chaque vue assez différente est gardée toute seule (jusqu'à 120) ; quatre jauges (X, Y, taille, inclinaison) montrent ce qui reste à couvrir ;
+//  - le calcul n'utilise que les 60 vues les plus différentes, pour rester rapide sans perdre en précision ;
 //  - plusieurs modèles de distorsion sont essayés et le meilleur est retenu sur des vues NON utilisées pour l'ajuster (anti sur-ajustement) ;
 //  - les vues aberrantes sont retirées ; les deux caméras sont ensuite raffinées ensemble (stereoCalibrate) ;
 //  - le résultat est contrôlé : erreur de reprojection, écart vertical après rectification, inversibilité de la distorsion jusqu'aux
@@ -165,6 +166,62 @@ struct View {
   std::vector<cv::Point2f> L, R;
   Feat f;
 };
+
+// ---- Couverture des vues (jauges X, Y, Taille, Inclinaison, comme dans la calibration de RTAB-Map) ---------------------------------------
+// Chaque jauge va de 0 à 1 : la part de l'étendue visée que les vues déjà prises ont couverte.
+//  x, y     : étendue des positions du centre de la mire (-1..1 sur l'image) ; viser 1,2 en x et 0,9 en y (mire contre les bords, sans les dépasser)
+//  size     : rapport entre la plus grande et la plus petite mire (en logarithme) ; viser un rapport 3 (de loin à de près)
+//  skew     : inclinaison (lacet + tangage) : étendue cumulée des deux, à viser 0,5
+struct Coverage { double x = 0, y = 0, size = 0, skew = 0; };
+
+inline Coverage ComputeCoverage(const std::vector<View>& vs) {
+  Coverage c;
+  if (vs.empty()) return c;
+  double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, s0 = 1e9, s1 = -1e9, w0 = 1e9, w1 = -1e9, p0 = 1e9, p1 = -1e9;
+  for (const auto& v : vs) {
+    x0 = std::min(x0, v.f.px); x1 = std::max(x1, v.f.px);
+    y0 = std::min(y0, v.f.py); y1 = std::max(y1, v.f.py);
+    const double ls = std::log(std::max(1e-3, v.f.size));
+    s0 = std::min(s0, ls); s1 = std::max(s1, ls);
+    w0 = std::min(w0, v.f.yaw); w1 = std::max(w1, v.f.yaw);
+    p0 = std::min(p0, v.f.pitch); p1 = std::max(p1, v.f.pitch);
+  }
+  auto cl = [](double v) { return std::min(1.0, std::max(0.0, v)); };
+  c.x = cl((x1 - x0) / 1.2);
+  c.y = cl((y1 - y0) / 0.9);
+  c.size = cl((s1 - s0) / std::log(3.0));
+  c.skew = cl(((w1 - w0) + (p1 - p0)) / 0.5);
+  return c;
+}
+
+// Au plus 'maxN' vues pour le calcul, choisies pour être les plus différentes les unes des autres (point le plus éloigné des déjà choisis) :
+// cent vues presque identiques ne rendent pas le résultat meilleur et rendent le calcul beaucoup plus long.
+inline std::vector<View> SelectViews(const std::vector<View>& vs, size_t maxN) {
+  if (vs.size() <= maxN || maxN == 0) return vs;
+  std::vector<char> used(vs.size(), 0);
+  std::vector<double> dmin(vs.size(), 1e18);
+  std::vector<View> out;
+  size_t cur = 0;
+  double best = 1e18;
+  for (size_t i = 0; i < vs.size(); i++) {
+    const double d = std::fabs(vs[i].f.px) + std::fabs(vs[i].f.py);
+    if (d < best) { best = d; cur = i; }
+  }
+  for (size_t k = 0; k < maxN; k++) {
+    used[cur] = 1;
+    out.push_back(vs[cur]);
+    size_t nxt = cur;
+    double far = -1;
+    for (size_t i = 0; i < vs.size(); i++) {
+      if (used[i]) continue;
+      dmin[i] = std::min(dmin[i], FeatDistance(vs[i].f, vs[cur].f));
+      if (dmin[i] > far) { far = dmin[i]; nxt = i; }
+    }
+    if (far < 0) break;
+    cur = nxt;
+  }
+  return out;
+}
 
 // ---- Calcul ------------------------------------------------------------------------------------------------------------------------------
 struct SolveResult {
@@ -568,6 +625,8 @@ inline std::string JEsc(const std::string& s) {
 class Session {
  public:
   enum State { kIdle = 0, kCapture, kCompute, kDone, kError };
+  static constexpr int kMaxViews = 120;     // vues gardées au plus pendant la capture
+  static constexpr size_t kSolveViews = 60; // vues utilisées au plus pour le calcul (les plus différentes)
 
   ~Session() { Shutdown(); }
 
@@ -575,7 +634,8 @@ class Session {
   void Start(const Board& b, int fps, int target = 18, double baselineHintMm = 0) {
     Shutdown();
     std::lock_guard<std::mutex> l(m_);
-    board_ = b; fps_ = fps; target_ = std::max(10, std::min(30, target)); baselineHint_ = baselineHintMm;
+    (void)target;   // plus de nombre de vues visé : on enregistre pendant que la mire bouge, jusqu'à kMaxViews
+    board_ = b; fps_ = fps; target_ = kMaxViews; baselineHint_ = baselineHintMm;
     views_.clear(); goalsDone_ = 0; acceptSeq_ = 0; msg_ = BoardParityOk(b) ? "show" : "parity";
     live_.clear(); foundL_ = foundR_ = false; stillness_ = 0; swappedCount_ = 0; stillCount_ = 0; havePrev_ = false;
     img_ = cv::Size(); result_ = SolveResult(); err_.clear(); stage_.clear(); cprogress_ = 0; verifySeq_ = 0; verifyEst_ = verifyRatio_ = 0;
@@ -653,13 +713,15 @@ class Session {
     std::ostringstream o;
     o.setf(std::ios::fixed);
     o.precision(3);
-    const int gd = PopCount(goalsDone_);
+    const Coverage cov = ComputeCoverage(views_);
+    const bool ready = views_.size() >= 25 && cov.x >= 0.75 && cov.y >= 0.75 && cov.size >= 0.75 && cov.skew >= 0.75;
     double prog = 0;
-    if (state_ == kCapture) prog = 0.6 * gd / (double)kGoalCount + 0.4 * std::min(1.0, views_.size() / (double)target_);
+    if (state_ == kCapture) prog = 0.7 * 0.25 * (cov.x + cov.y + cov.size + cov.skew) + 0.3 * std::min(1.0, views_.size() / 30.0);
     else if (state_ == kCompute || state_ == kDone) prog = 1.0;
     o << "{\"state\":\"" << names[state_] << "\",\"msg\":\"" << JEsc(msg_) << "\",\"goal\":" << NextGoal(goalsDone_)
       << ",\"goalsDone\":" << goalsDone_ << ",\"goalCount\":" << kGoalCount << ",\"views\":" << views_.size() << ",\"target\":" << target_
-      << ",\"progress\":" << prog << ",\"foundL\":" << (foundL_ ? "true" : "false") << ",\"foundR\":" << (foundR_ ? "true" : "false")
+      << ",\"progress\":" << prog << ",\"covX\":" << cov.x << ",\"covY\":" << cov.y << ",\"covSize\":" << cov.size << ",\"covSkew\":" << cov.skew
+      << ",\"ready\":" << (ready ? "true" : "false") << ",\"foundL\":" << (foundL_ ? "true" : "false") << ",\"foundR\":" << (foundR_ ? "true" : "false")
       << ",\"stillness\":" << Fin(stillness_) << ",\"acceptSeq\":" << acceptSeq_ << ",\"imgW\":" << img_.width << ",\"imgH\":" << img_.height << ",\"swapEyes\":" << (swapEyes_.load() ? "true" : "false")
       << ",\"cols\":" << board_.cols << ",\"rows\":" << board_.rows << ",\"squareMm\":" << board_.squareMm
       << ",\"stage\":\"" << JEsc(stage_) << "\",\"cprogress\":" << cprogress_ << ",\"error\":\"" << JEsc(err_) << "\",\"applied\":"
@@ -764,39 +826,36 @@ class Session {
     const Feat f = ComputeFeat(cl, b, img_);
     if (f.minEdge < 6.0) { SetMsg("edge"); return; }
     if (f.size < 0.12) { SetMsg("small"); return; }
+    SetMsg("found");
 
-    // immobile ? (déplacement moyen des coins depuis la détection précédente, en pixels d'une image de 800 px de large)
-    double move = 1e9;
+    // vitesse de la mire depuis la détection précédente (pixels d'une image de 800 px de large) : seulement pour écarter une mire lancée à toute vitesse (image floue).
+    // Contrairement à l'ancienne version, la mire n'a PAS besoin d'être immobile : on enregistre pendant qu'on la déplace.
+    double move = 0;
     if (havePrev_ && prevL_.size() == cl.size() && now - prevT_ < 3.0) {
-      double s = 0;
-      for (size_t i = 0; i < cl.size(); i++) s += std::hypot((double)cl[i].x - prevL_[i].x, (double)cl[i].y - prevL_[i].y);
-      move = s / (double)cl.size() * 800.0 / img_.width;
+      double sm = 0;
+      for (size_t i = 0; i < cl.size(); i++) sm += std::hypot((double)cl[i].x - prevL_[i].x, (double)cl[i].y - prevL_[i].y);
+      move = sm / (double)cl.size() * 800.0 / img_.width / std::max(0.05, now - prevT_);   // pixels par seconde
     }
     prevL_ = cl; prevT_ = now; havePrev_ = true;
     {
       std::lock_guard<std::mutex> l(m_);
-      stillness_ = move > 1e8 ? 0.0 : std::max(0.0, std::min(1.0, 1.0 - move / 6.0));
+      stillness_ = std::max(0.0, std::min(1.0, 1.0 - move / 600.0));
     }
-    if (move > 3.0) { stillCount_ = 0; SetMsg("still"); return; }
-    if (++stillCount_ < 2) { SetMsg("still"); return; }
+    if (move > 600.0) return;   // plus de 600 px/s : image floue, on attend la prochaine détection
 
-    // nouveauté : un objectif encore non atteint, ou une pose assez différente de toutes les vues déjà prises
+    // nouveauté : une vue n'est gardée que si elle diffère assez de toutes celles déjà prises (position, taille, inclinaison)
     std::lock_guard<std::mutex> l(m_);
+    if ((int)views_.size() >= kMaxViews) { if (msg_ != "full") { msg_ = "full"; Bump(); } return; }
     double dmin = 1e9;
     for (const auto& v : views_) dmin = std::min(dmin, FeatDistance(v.f, f));
-    const unsigned hit = GoalsHit(f);
-    const bool newGoal = (hit & ~goalsDone_) != 0;
-    if ((newGoal && dmin < 0.08) || (!newGoal && dmin < 0.30)) { msg_ = "move"; Bump(); return; }
+    if (dmin < 0.06) { if (msg_ != "found") { msg_ = "found"; Bump(); } return; }
     View v;
     v.L = cl; v.R = cr; v.f = f;
     views_.push_back(v);
-    goalsDone_ |= hit;
+    goalsDone_ |= GoalsHit(f);
     acceptSeq_++;
-    stillCount_ = 0;
-    msg_ = "ok";
+    msg_ = "found";
     Bump();
-    const int gd = PopCount(goalsDone_);
-    if (((int)views_.size() >= 14 && gd >= 13) || (int)views_.size() >= 26) computeReq_ = true;
   }
 
   void RunSolve() {
@@ -810,6 +869,8 @@ class Session {
       stage_ = "preparation"; cprogress_ = 0; msg_ = "compute";
       Bump();
     }
+    const int captured = (int)vs.size();
+    vs = SelectViews(vs, kSolveViews);
     SolveResult r;
     SolveStereo(vs, sz, b, fps, [this](const std::string& s, double f) {
       std::lock_guard<std::mutex> l(m_);
@@ -817,6 +878,7 @@ class Session {
     }, r);
     std::lock_guard<std::mutex> l(m_);
     if (baselineHint_ > 1.0 && r.ok && std::fabs(r.baselineMm / baselineHint_ - 1.0) > 0.12) r.warnings.push_back("base_far");
+    r.total = captured;   // « sur N vues prises »
     result_ = r;
     if (r.ok) { state_ = kDone; msg_ = "done"; err_.clear(); }
     else { state_ = kError; msg_ = "error"; err_ = r.err; }

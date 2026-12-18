@@ -80,7 +80,7 @@ namespace AR6DoF
                 desc = "Demineur : ouvre toutes les cases sans mine et pose des drapeaux sur les autres. Trois tailles.",
                 make = d => new Ar6dofMinesApp(d) },
             new Ar6dofAppEntry { id = "rubik", title = "Rubik's Cube", glyph = "rubik", yaw = 161f, game = true,
-                desc = "Rubik's Cube en 3D : melange-le, tourne-le, ou regarde le solveur le resoudre en direct (pause, vitesse, compteur de mouvements).",
+                desc = "Rubik's Cube en 3D : tourne-le en glissant, melange-le, ou regarde le solveur le resoudre en direct (pause, vitesse, compteur de mouvements).",
                 make = d => new Ar6dofRubikApp(d) },
             new Ar6dofAppEntry { id = "piano", title = "Piano", glyph = "piano", yaw = -161f, game = true,
                 desc = "Piano de deux octaves : joue au laser, ecoute des morceaux ou apprends-les touche par touche.",
