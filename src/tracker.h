@@ -49,6 +49,12 @@ class StereoVO {
       : K_(K), B_(baseline_m), maxPts_(maxPts), depthMax_(depthMax) {}
 
   int nPoints() const { return (int)p2_.size(); }
+  // Bilan de la dernière mise en correspondance gauche/droite (pour comprendre pourquoi si peu de points sont trouvés) : candidats, puis chaque cause de rejet.
+  struct StereoStats {
+    int cand = 0, noMatch = 0, rowOff = 0, negDisp = 0, zRange = 0, ok = 0;
+    double medDx = 0, medDy = 0;   // médianes (px) de la disparité (gauche - droite) et du décalage vertical, parmi les points retrouvés à droite
+  };
+  mutable StereoStats lastStereo;
   // points suivis, repère V (en monocaméra : seulement ceux dont la profondeur a été mesurée par le mouvement)
   const std::vector<cv::Point3d>& Points3D() const { return mono_ ? refinedPts_ : p3_; }
 
@@ -220,17 +226,29 @@ class StereoVO {
     cv::calcOpticalFlowPyrLK(left, right, pts, pr, st, err, cv::Size(21, 21), 3, crit);
     cv::calcOpticalFlowPyrLK(right, left, pr, pb, st2, err, cv::Size(21, 21), 3, crit);
     const double f = K_(0, 0);
+    StereoStats ss;
+    ss.cand = (int)pts.size();
+    std::vector<double> allD, allDy;
     for (size_t i = 0; i < pts.size(); i++) {
-      if (!st[i] || !st2[i]) continue;
+      if (!st[i] || !st2[i]) { ss.noMatch++; continue; }
       double d = pts[i].x - pr[i].x;
       double dy = std::abs(pts[i].y - pr[i].y);
+      allD.push_back(d);
+      allDy.push_back(pr[i].y - pts[i].y);
       double bx = pb[i].x - pts[i].x, by = pb[i].y - pts[i].y;
-      if (dy >= 1.0 || bx * bx + by * by >= 1.0 || d <= 0.8) continue;
+      if (bx * bx + by * by >= 1.0) { ss.noMatch++; continue; }
+      if (dy >= 1.0) { ss.rowOff++; continue; }
+      if (d <= 0.8) { ss.negDisp++; continue; }
       double z = f * B_ / d;
-      if (z >= depthMax_ || z <= 0.25) continue;
+      if (z >= depthMax_ || z <= 0.25) { ss.zRange++; continue; }
+      ss.ok++;
       idx.push_back((int)i);
       X.push_back(cv::Point3d((pts[i].x - K_(0, 2)) * z / f, (pts[i].y - K_(1, 2)) * z / K_(1, 1), z));
     }
+    auto med = [](std::vector<double>& v) { if (v.empty()) return 0.0; std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end()); return v[v.size() / 2]; };
+    ss.medDx = med(allD);
+    ss.medDy = med(allDy);
+    lastStereo = ss;
   }
 
   struct MonoInfo {

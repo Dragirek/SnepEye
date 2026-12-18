@@ -1577,6 +1577,23 @@ int main(int argc, char** argv) {
           lastFrameT = tcap;
         }
         snapRvc = FromCv(vo->R);
+        if (vo->state != StereoVO::kOk) {   // suivi perdu : on dit POURQUOI (au plus toutes les 3 s), pour ne pas deviner
+          static double lastDiag = -1e9;
+          if (tRead - lastDiag > 3.0) {
+            lastDiag = tRead;
+            const StereoVO::StereoStats& ss = vo->lastStereo;
+            std::cout << "[suivi] diagnostic : " << ss.cand << " points candidats, " << ss.ok << " retenus en stereo (sans correspondance a droite : " << ss.noMatch
+                      << ", decalage vertical > 1 px : " << ss.rowOff << ", disparite negative : " << ss.negDisp << ", profondeur hors 0,25-" << 7 << " m : " << ss.zRange
+                      << ") ; disparite mediane " << ss.medDx << " px, decalage vertical median " << ss.medDy << " px ; luminosite " << (int)cv::mean(tl)[0] << "/255 ; "
+                      << vo->nPoints() << " points suivis." << std::endl;
+            if (ss.cand > 20 && ss.medDx < -1.0)
+              std::cout << "[suivi]   -> disparite NEGATIVE : gauche et droite semblent inversees (calibration non adaptee a l'image : verifie la case « Monte a l'envers », ou refais la calibration)." << std::endl;
+            else if (ss.cand > 20 && ss.rowOff > ss.cand / 3)
+              std::cout << "[suivi]   -> les deux images ne sont pas alignees en hauteur (decalage median " << ss.medDy << " px) : la calibration ne correspond pas a cette image, refais-la." << std::endl;
+            else if (ss.cand > 20 && ss.noMatch > ss.cand * 2 / 3)
+              std::cout << "[suivi]   -> peu de correspondances entre les deux images : image trop sombre, floue ou trop peu texturee (plus de lumiere, mise au point)." << std::endl;
+          }
+        }
         // Inclinaison : le suivi visuel peut deriver en roulis / tangage. L'IMU connait le vrai « haut » : on ramene doucement le monde vers lui
         // (seulement quand la tete tourne lentement : le gyro et l'image ne sont pas pris au meme instant, a grande vitesse l'ecart serait faux).
         if (vo->state == StereoVO::kOk && haveLast && qok && pi >= 0 && Norm(gyr) < 0.35) {

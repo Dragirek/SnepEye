@@ -57,12 +57,22 @@ inline void ToGrayCopy(const cv::Mat& src, cv::Mat& dst) {
   else dst = src.clone();
 }
 
+// Détection rapide : la grille est cherchée sur une image réduite (<= 800 px de large : ~10 fois plus rapide qu'en 1600x1200 avec CALIB_CB_ACCURACY,
+// qui prenait > 1 s par paire et empêchait de voir que la mire était immobile), puis chaque coin est affiné au sous-pixel sur l'image en pleine résolution.
 inline bool DetectBoard(const cv::Mat& gray, const Board& b, std::vector<cv::Point2f>& out) {
   out.clear();
   try {
+    const double s = gray.cols > 800 ? 800.0 / gray.cols : 1.0;
+    cv::Mat small;
+    if (s < 1.0) cv::resize(gray, small, cv::Size(), s, s, cv::INTER_AREA);
+    else small = gray;
     std::vector<cv::Point2f> c;
-    bool ok = cv::findChessboardCornersSB(gray, cv::Size(b.cols, b.rows), c, cv::CALIB_CB_NORMALIZE_IMAGE | cv::CALIB_CB_ACCURACY);
+    bool ok = cv::findChessboardCornersSB(small, cv::Size(b.cols, b.rows), c, cv::CALIB_CB_NORMALIZE_IMAGE);
     if (!ok || (int)c.size() != b.cols * b.rows) return false;
+    if (s < 1.0) {
+      for (auto& p : c) { p.x = (float)((p.x + 0.5) / s - 0.5); p.y = (float)((p.y + 0.5) / s - 0.5); }
+      cv::cornerSubPix(gray, c, cv::Size(5, 5), cv::Size(-1, -1), cv::TermCriteria(cv::TermCriteria::COUNT | cv::TermCriteria::EPS, 30, 0.01));
+    }
     out.swap(c);
     return true;
   } catch (const cv::Exception&) {
@@ -757,7 +767,7 @@ class Session {
 
     // immobile ? (déplacement moyen des coins depuis la détection précédente, en pixels d'une image de 800 px de large)
     double move = 1e9;
-    if (havePrev_ && prevL_.size() == cl.size() && now - prevT_ < 1.0) {
+    if (havePrev_ && prevL_.size() == cl.size() && now - prevT_ < 3.0) {
       double s = 0;
       for (size_t i = 0; i < cl.size(); i++) s += std::hypot((double)cl[i].x - prevL_[i].x, (double)cl[i].y - prevL_[i].y);
       move = s / (double)cl.size() * 800.0 / img_.width;
@@ -767,7 +777,7 @@ class Session {
       std::lock_guard<std::mutex> l(m_);
       stillness_ = move > 1e8 ? 0.0 : std::max(0.0, std::min(1.0, 1.0 - move / 6.0));
     }
-    if (move > 2.0) { stillCount_ = 0; SetMsg("still"); return; }
+    if (move > 3.0) { stillCount_ = 0; SetMsg("still"); return; }
     if (++stillCount_ < 2) { SetMsg("still"); return; }
 
     // nouveauté : un objectif encore non atteint, ou une pose assez différente de toutes les vues déjà prises

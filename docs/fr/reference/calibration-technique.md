@@ -22,3 +22,10 @@ Réglage **`camroll=1`** (case « Monté à l'envers (180°) » de la page *Trac
 - `ar6dof_calib.yml` porte `roll180` (0 si absent) : une calibration faite avec `camroll=1` est relue telle quelle, une calibration RTAB-Map / faite à l'endroit est retournée automatiquement ; changer `camroll` plus tard ne casse donc rien ;
 - deux caméras séparées : même traitement (l'image collée est tournée, gauche et droite s'échangent). Sans la case : aucun coût.
 Vérifié numériquement (Python/OpenCV, vraie calibration ELP) : reprojection exacte à 1e-13 px, base inchangée (50,93 mm, signe correct), rectification valide. Non compilé côté C++.
+
+
+## Calibration AR6DoF : détection rapide, plein écran, diagnostic du suivi (v99)
+
+- **Détection de la mire** (`DetectBoard`, `src/calib_session.h`) : la grille est cherchée sur une image réduite à 800 px de large, puis chaque coin est affiné au sous-pixel (`cornerSubPix`) sur l'image pleine résolution. Avant, `findChessboardCornersSB` avec `CALIB_CB_ACCURACY` sur 1600x1200 prenait plus d'une seconde par paire : l'écart entre deux détections dépassait la seconde, la sonde en déduisait que la mire n'était « jamais immobile » et restait bloquée sur « Ne bouge plus… ». La fenêtre de comparaison passe à 3 s et le seuil d'immobilité à 3 px (en image de 800 px).
+- **Plein écran** : bouton « Plein écran » pendant la capture (page Calibration). Barre de progression, message, aperçu avec la pose à reproduire, mire du conseil, texte du conseil et liste des poses en grand, avec « Calculer maintenant », « Inverser G / D » et « Annuler ». Échap ou « Quitter » pour revenir ; la fenêtre se ferme seule à la fin de la capture. L'aperçu partagé reste de 800x300 : il est agrandi, pas plus net.
+- **Diagnostic quand le suivi est perdu** : toutes les 3 s, la sonde écrit dans le journal combien de points candidats ont été trouvés en stéréo et pourquoi les autres sont rejetés (pas de correspondance à droite, décalage vertical > 1 px, disparité négative, profondeur hors limites), la disparité et le décalage vertical médians, la luminosité, et une phrase d'interprétation (gauche/droite inversées, images non alignées, image trop sombre).

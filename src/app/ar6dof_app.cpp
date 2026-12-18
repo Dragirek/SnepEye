@@ -62,6 +62,10 @@ std::vector<std::pair<HWND, int>> g_stepCtl;   // contrôle de la page Calibrati
 int g_buildSteps = 0;              // masque appliqué aux contrôles et cartes en cours de création (0 = toutes les étapes)
 int g_calStep = 0;                 // étape affichée de la page Calibration (calview::Step)
 int g_dpi = 96;
+HWND g_calFull = nullptr;           // calibration de la caméra en plein écran
+HWND g_calFullKid[7] = {};          // ses fenêtres filles (barre, message, aperçu, mire, texte du conseil, poses), à repeindre à chaque changement
+HWND g_calFullPv = nullptr;         // celle qui montre l'aperçu de la caméra
+HFONT g_calFullFont = nullptr;      // grande police du plein écran
 HWND g_helpWnd = nullptr;           // fenêtre d'aide (ouverte par un bouton « ? »)
 int g_helpSlide = 0;               // page Aide : diapositive affichée
 DWORD g_helpStart = 0;             // instant (GetTickCount) où elle est apparue : fait avancer l'animation
@@ -106,7 +110,7 @@ enum {
   ID_M_STEP1, ID_M_STEP2, ID_M_RESET, ID_M_FLIP,
   ID_LOG, ID_STATS, ID_SAVE, ID_START, ID_STATUS,
   ID_CAL_PRESET, ID_CAL_TOTAL, ID_CAL_HINT, ID_CAL_SQ, ID_CAL_EXTXT, ID_CAL_INFO, ID_CZ_AUTO, ID_CZ_VAL, ID_CZ_SET, ID_CZ_RESET, ID_CAL_START, ID_CAL_IMPORT, ID_CAL_STATUS,
-  ID_CAL_MSG, ID_CAL_TIPT, ID_CAL_TIPB, ID_CAL_CALC, ID_CAL_SWAP, ID_CAL_CANCEL, ID_CAL_COMP, ID_CAL_RES, ID_CAL_WARN, ID_CAL_RNOTE, ID_CAL_APPLY, ID_CAL_TOVERIFY, ID_CAL_REDO,
+  ID_CAL_MSG, ID_CAL_TIPT, ID_CAL_TIPB, ID_CAL_CALC, ID_CAL_FULL, ID_CAL_SWAP, ID_CAL_CANCEL, ID_CAL_COMP, ID_CAL_RES, ID_CAL_WARN, ID_CAL_RNOTE, ID_CAL_APPLY, ID_CAL_TOVERIFY, ID_CAL_REDO,
   ID_CAL_VTXT, ID_CAL_VDIST, ID_CAL_VMEASURE, ID_CAL_VFIX, ID_CAL_VBACK,
   ID_CAL_GFX_BAR, ID_CAL_GFX_PV, ID_CAL_GFX_TIP, ID_CAL_GFX_GOALS, ID_CAL_GFX_EX, ID_CAL_GFX_PV2, ID_CAL_GFX_VB,
   ID_NAV0 = 300   // 8 pages : ID_NAV0 .. ID_NAV0 + 7
@@ -1564,6 +1568,7 @@ void PollPreview(int want) {
   g_pvHave = true;
   g_pvSrc = want;
   InvalidateRect(PvWindow(want), nullptr, FALSE);
+  if (want == 1 && g_calFullPv) InvalidateRect(g_calFullPv, nullptr, FALSE);
 }
 
 // Appelée toutes les 66 ms : n'envoie et ne lit rien quand aucun aperçu n'est demandé.
@@ -2042,6 +2047,10 @@ void CalUpdateUi() {
   InvalidateRect(H(ID_CAL_GFX_VB), nullptr, FALSE);
   InvalidateRect(H(ID_CAL_GFX_PV), nullptr, FALSE);
   InvalidateRect(H(ID_CAL_GFX_PV2), nullptr, FALSE);
+  if (g_calFull) {
+    if (g_cp.step != calview::kCapture) DestroyWindow(g_calFull);   // calcul, résultat, règle : on revient à la page normale
+    else for (HWND k : g_calFullKid) if (k) InvalidateRect(k, nullptr, FALSE);
+  }
 }
 
 void CalSetStep(int step) {
@@ -2344,6 +2353,31 @@ LRESULT CALLBACK CalGfxProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       DrawTextW(mem, text.c_str(), -1, &t, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
       RestoreDC(mem, saved);
     }
+  } else if (kind == 8 || kind == 9) {   // plein écran : message en gros (8), conseil en gros (9)
+    FillRect(mem, &rc, g_brBg);
+    auto textOf = [](int id) {
+      wchar_t buf[600] = {0};
+      GetWindowTextW(H(id), buf, 599);
+      return std::wstring(buf);
+    };
+    HFONT huge = g_calFullFont ? g_calFullFont : g_fontBig;
+    if (kind == 8) {
+      SelectObject(mem, huge);
+      SetTextColor(mem, g_pal.text);
+      RECT t = rc;
+      DrawTextW(mem, textOf(ID_CAL_MSG).c_str(), -1, &t, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
+    } else {
+      SelectObject(mem, g_fontBig);
+      SetTextColor(mem, g_accent);
+      RECT t = rc;
+      t.bottom = t.top + (rc.bottom - rc.top) / 4;
+      DrawTextW(mem, textOf(ID_CAL_TIPT).c_str(), -1, &t, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
+      SelectObject(mem, g_fontTitle);
+      SetTextColor(mem, g_pal.text);
+      RECT b = rc;
+      b.top = t.bottom;
+      DrawTextW(mem, textOf(ID_CAL_TIPB).c_str(), -1, &b, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+    }
   } else if (kind == 2 || kind == 6) {   // aperçu de la caméra (2 : avec la pose à reproduire, 6 : règle)
     DrawCameraView(mem, rc, kind == 2);
   } else if (kind == 3 || kind == 5 || kind == 7) {   // mire en perspective : conseil, exemple à imprimer, schéma de la règle
@@ -2379,6 +2413,88 @@ LRESULT CALLBACK CalGfxProc(HWND h, UINT m, WPARAM w, LPARAM l) {
   DeleteDC(mem);
   EndPaint(h, &ps);
   return 0;
+}
+
+// ------------------------------------------------------------------ calibration en plein écran
+// Même contenu que la capture de la page Calibration (barre, message, aperçu avec la pose à reproduire, conseil, poses), en grand sur tout l'écran de la fenêtre.
+// Échap ou « Quitter » pour revenir ; se ferme seule quand la capture est finie (calcul, résultat).
+LRESULT CALLBACK CalFullProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+  switch (m) {
+    case WM_ERASEBKGND: {
+      RECT rc;
+      GetClientRect(h, &rc);
+      FillRect(reinterpret_cast<HDC>(w), &rc, g_brBg);
+      return 1;
+    }
+    case WM_KEYDOWN:
+      if (w == VK_ESCAPE || w == VK_F11) { DestroyWindow(h); return 0; }
+      break;
+    case WM_COMMAND: {
+      const int id = LOWORD(w);
+      if (HIWORD(w) == BN_CLICKED) {
+        if (id == ID_CAL_FULL) { DestroyWindow(h); return 0; }
+        SendMessageW(g_wnd, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), 0);   // Calculer / Inverser G-D / Annuler : mêmes boutons que la page
+        if (IsWindow(h)) SetFocus(h);
+      }
+      return 0;
+    }
+    case WM_DESTROY:
+      if (h == g_calFull) {
+        g_calFull = nullptr;
+        g_calFullPv = nullptr;
+        for (HWND& k : g_calFullKid) k = nullptr;
+        if (g_calFullFont) { DeleteObject(g_calFullFont); g_calFullFont = nullptr; }
+      }
+      return 0;
+  }
+  return DefWindowProcW(h, m, w, l);
+}
+
+void CalOpenFull() {
+  if (g_calFull && IsWindow(g_calFull)) { SetForegroundWindow(g_calFull); return; }
+  MONITORINFO mi;
+  memset(&mi, 0, sizeof(mi));
+  mi.cbSize = sizeof(mi);
+  GetMonitorInfoW(MonitorFromWindow(g_wnd, MONITOR_DEFAULTTONEAREST), &mi);
+  const int W = mi.rcMonitor.right - mi.rcMonitor.left, Hh = mi.rcMonitor.bottom - mi.rcMonitor.top;
+  HINSTANCE inst = GetModuleHandleW(nullptr);
+  g_calFull = CreateWindowExW(0, L"AR6CalFull", L"", WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN, mi.rcMonitor.left, mi.rcMonitor.top, W, Hh, g_wnd, nullptr, inst, nullptr);
+  if (!g_calFull) return;
+  LOGFONTW lf;
+  memset(&lf, 0, sizeof(lf));
+  GetObjectW(g_fontBig, sizeof(lf), &lf);
+  lf.lfHeight = lf.lfHeight * 14 / 10;   // message : encore plus grand que le titre de page
+  g_calFullFont = CreateFontIndirectW(&lf);
+  const int mg = S(24), bh = S(44), gh = S(100), msgH = S(64), gap = S(12);
+  auto kid = [&](int kind, int x, int y, int w, int hgt) {
+    HWND k = CreateWindowExW(0, L"AR6CalGfx", nullptr, WS_CHILD | WS_VISIBLE, x, y, w, hgt, g_calFull, nullptr, inst, nullptr);
+    SetWindowLongPtrW(k, GWLP_USERDATA, kind);
+    return k;
+  };
+  auto btn = [&](const wchar_t* fr, const wchar_t* en, int x, int y, int w, int hgt, int id) {
+    HWND b = CreateWindowExW(0, L"BUTTON", Tr(fr, en), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, x, y, w, hgt, g_calFull, reinterpret_cast<HMENU>((INT_PTR)id), inst, nullptr);
+    SendMessageW(b, WM_SETFONT, (WPARAM)g_font, TRUE);
+  };
+  const int quitW = S(210);
+  g_calFullKid[0] = kid(1, mg, mg, W - 3 * mg - quitW, bh);
+  btn(L"Quitter le plein écran (Échap)", L"Leave full screen (Esc)", W - mg - quitW, mg, quitW, bh, ID_CAL_FULL);
+  const int yMsg = mg + bh + gap;
+  g_calFullKid[1] = kid(8, mg, yMsg, W - 2 * mg, msgH);
+  const int btnY = Hh - mg - bh, goalsY = btnY - gap - gh, y2 = yMsg + msgH + gap, availH = goalsY - gap - y2;
+  int pw = std::min((int)(W * 0.62), (int)(availH * 800 / 300));
+  const int ph = pw * 300 / 800;
+  g_calFullKid[2] = g_calFullPv = kid(2, mg, y2, pw, ph);
+  const int rx = mg + pw + mg, rw = W - rx - mg;
+  g_calFullKid[3] = kid(3, rx, y2, rw, std::min(availH, rw * 3 / 4));
+  g_calFullKid[4] = kid(9, mg, y2 + ph + gap, pw, std::max(S(80), availH - ph - gap));
+  g_calFullKid[5] = kid(4, mg, goalsY, W - 2 * mg, gh);
+  const int bw = S(230);
+  btn(L"Calculer maintenant", L"Compute now", mg, btnY, bw, bh, ID_CAL_CALC);
+  btn(L"Inverser G / D", L"Swap L / R", mg + bw + gap, btnY, S(190), bh, ID_CAL_SWAP);
+  btn(L"Annuler la calibration", L"Cancel the calibration", mg + bw + S(190) + 2 * gap, btnY, S(250), bh, ID_CAL_CANCEL);
+  SetForegroundWindow(g_calFull);
+  SetFocus(g_calFull);
+  CalPoll(true);
 }
 
 // ------------------------------------------------------------------ journal
@@ -2767,9 +2883,10 @@ void CreateControls() {
   SendMessageW(Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + 212, 420, 460, 28, ID_CAL_TIPT), WM_SETFONT, (WPARAM)g_fontTitle, TRUE);
   Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX, X + 212, 452, 460, 100, ID_CAL_TIPB);
   Mk(L"AR6CalGfx", nullptr, nullptr, 0, X, 566, CWd, 88, ID_CAL_GFX_GOALS);
-  Button(L"Calculer maintenant", L"Compute now", X, 660, 220, 34, ID_CAL_CALC);
-  Button(L"Inverser G / D", L"Swap L / R", X + 232, 660, 200, 34, ID_CAL_SWAP);
-  Button(L"Annuler", L"Cancel", X + 444, 660, 248, 34, ID_CAL_CANCEL);
+  Button(L"Calculer maintenant", L"Compute now", X, 660, 180, 34, ID_CAL_CALC);
+  Button(L"Inverser G / D", L"Swap L / R", X + 190, 660, 150, 34, ID_CAL_SWAP);
+  Button(L"Plein écran", L"Full screen", X + 350, 660, 160, 34, ID_CAL_FULL);
+  Button(L"Annuler", L"Cancel", X + 520, 660, 172, 34, ID_CAL_CANCEL);
 
   g_buildSteps = 4;   // calcul
   CardBox(L"Calcul en cours", L"Computing", X, 110, CWd, 230);
@@ -3110,6 +3227,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case ID_CZ_RESET: if (code == BN_CLICKED) SendUdp(9877, "CALZOOMRESET"); break;
         case ID_CAL_CALC: if (code == BN_CLICKED) SendUdp(9877, "CALCOMPUTE"); break;
         case ID_CAL_SWAP: if (code == BN_CLICKED) SendCmd('x'); break;
+        case ID_CAL_FULL: if (code == BN_CLICKED) CalOpenFull(); break;
         case ID_CAL_CANCEL: case ID_CAL_REDO:
           if (code == BN_CLICKED) { g_cp.wantVerify = false; SendUdp(9877, "CALCANCEL"); }
           break;
@@ -3259,6 +3377,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     gc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     gc.lpszClassName = L"AR6CalGfx";
     RegisterClassW(&gc);
+    WNDCLASSW fc;   // calibration de la caméra en plein écran
+    memset(&fc, 0, sizeof(fc));
+    fc.lpfnWndProc = CalFullProc;
+    fc.hInstance = inst;
+    fc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    fc.lpszClassName = L"AR6CalFull";
+    RegisterClassW(&fc);
     WNDCLASSW hc;   // page Aide : diagrammes animés
     memset(&hc, 0, sizeof(hc));
     hc.lpfnWndProc = HelpProc;
