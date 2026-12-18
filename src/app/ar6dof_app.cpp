@@ -62,6 +62,10 @@ std::vector<std::pair<HWND, int>> g_stepCtl;   // contrôle de la page Calibrati
 int g_buildSteps = 0;              // masque appliqué aux contrôles et cartes en cours de création (0 = toutes les étapes)
 int g_calStep = 0;                 // étape affichée de la page Calibration (calview::Step)
 int g_dpi = 96;
+bool g_restartAfterStop = false;    // « Corriger l'échelle » : le suivi redémarre dès qu'il s'est arrêté
+DWORD g_restartDeadline = 0;
+bool g_distOk = false;              // track_status.json récent et suivi en cours
+double g_dist3 = 0, g_distH = 0, g_baseUsedMm = 0;   // distance au départ (m, 3D et à plat), base entre les caméras utilisée (mm)
 HWND g_calFull = nullptr;           // calibration de la caméra en plein écran
 HWND g_calFullKid[7] = {};          // ses fenêtres filles (barre, message, aperçu, mire, texte du conseil, poses), à repeindre à chaque changement
 HWND g_calFullPv = nullptr;         // celle qui montre l'aperçu de la caméra
@@ -110,7 +114,7 @@ enum {
   ID_M_STEP1, ID_M_STEP2, ID_M_RESET, ID_M_FLIP,
   ID_LOG, ID_STATS, ID_SAVE, ID_START, ID_STATUS,
   ID_CAL_PRESET, ID_CAL_TOTAL, ID_CAL_HINT, ID_CAL_SQ, ID_CAL_EXTXT, ID_CAL_INFO, ID_CZ_AUTO, ID_CZ_VAL, ID_CZ_SET, ID_CZ_RESET, ID_CAL_START, ID_CAL_IMPORT, ID_CAL_STATUS,
-  ID_CAL_MSG, ID_CAL_TIPT, ID_CAL_TIPB, ID_CAL_CALC, ID_CAL_FULL, ID_CAL_SWAP, ID_CAL_CANCEL, ID_CAL_COMP, ID_CAL_RES, ID_CAL_WARN, ID_CAL_RNOTE, ID_CAL_APPLY, ID_CAL_TOVERIFY, ID_CAL_REDO,
+  ID_CAL_MSG, ID_CAL_TIPT, ID_CAL_TIPB, ID_CAL_CALC, ID_CAL_FULL, ID_DIST, ID_DIST_ZERO, ID_REALDIST, ID_SCALEFIX, ID_CAL_SWAP, ID_CAL_CANCEL, ID_CAL_COMP, ID_CAL_RES, ID_CAL_WARN, ID_CAL_RNOTE, ID_CAL_APPLY, ID_CAL_TOVERIFY, ID_CAL_REDO,
   ID_CAL_VTXT, ID_CAL_VDIST, ID_CAL_VMEASURE, ID_CAL_VFIX, ID_CAL_VBACK,
   ID_CAL_GFX_BAR, ID_CAL_GFX_PV, ID_CAL_GFX_TIP, ID_CAL_GFX_GOALS, ID_CAL_GFX_EX, ID_CAL_GFX_PV2, ID_CAL_GFX_VB,
   ID_NAV0 = 300   // 8 pages : ID_NAV0 .. ID_NAV0 + 7
@@ -2552,6 +2556,83 @@ void RefreshLog() {
   SendMessageW(log, EM_LINESCROLL, 0, 100000);   // jusqu'en bas
 }
 
+// ------------------------------------------------------------------ distance au départ et échelle (page Suivi)
+double JNum(const std::string& t, const char* key, double def) {
+  const std::string k = std::string("\"") + key + "\":";
+  const size_t p = t.find(k);
+  if (p == std::string::npos) return def;
+  return atof(t.c_str() + p + k.size());
+}
+
+// Lit track_status.json (écrit par ar6dof_probe 5 fois par seconde pendant le suivi) et met à jour la distance affichée.
+void UpdateDist() {
+  static DWORD last = 0;
+  const DWORD now = GetTickCount();
+  if (now - last < 150) return;
+  last = now;
+  g_distOk = false;
+  std::string txt;
+  FILETIME ft;
+  if (g_procs.full && ReadShared(ExeDir() + L"\\track_status.json", txt, &ft)) {
+    FILETIME sys;
+    GetSystemTimeAsFileTime(&sys);
+    ULARGE_INTEGER a, b;
+    a.LowPart = ft.dwLowDateTime; a.HighPart = ft.dwHighDateTime;
+    b.LowPart = sys.dwLowDateTime; b.HighPart = sys.dwHighDateTime;
+    const double ageMs = b.QuadPart > a.QuadPart ? (double)(b.QuadPart - a.QuadPart) / 10000.0 : 0.0;
+    if (ageMs < 1500.0 && txt.find("\"ok\":true") != std::string::npos) {
+      g_dist3 = JNum(txt, "dist", 0);
+      g_distH = JNum(txt, "distH", 0);
+      g_baseUsedMm = JNum(txt, "baselineMm", 0);
+      g_distOk = true;
+    }
+  }
+  std::wstring t;
+  if (g_distOk) t = std::wstring(Tr(L"Distance depuis le départ : ", L"Distance from the start: ")) + Dec(g_dist3 * 100.0, 0) + L" cm   (" + Tr(L"à plat ", L"flat ") + Dec(g_distH * 100.0, 0) + L" cm)";
+  else if (g_procs.full) t = Tr(L"Suivi perdu ou en démarrage : tiens la tête immobile et regarde la pièce.", L"Tracking lost or starting: hold your head still and look at the room.");
+  else t = Tr(L"Démarre le suivi pour mesurer la distance parcourue.", L"Start tracking to measure the distance travelled.");
+  SetTextIfChanged(H(ID_DIST), t);
+  EnableWindow(H(ID_DIST_ZERO), g_procs.full);
+  EnableWindow(H(ID_SCALEFIX), g_distOk);
+}
+
+// « Corriger l'échelle » : les déplacements sont proportionnels à la base entre les deux objectifs. Réelle / affichée = facteur sur cette base ; le suivi redémarre avec.
+void FixScale() {
+  if (!g_distOk || g_baseUsedMm <= 1.0) return;
+  std::wstring rs = GetText(ID_REALDIST);
+  for (wchar_t& c : rs) if (c == L',') c = L'.';
+  const double real = _wtof(rs.c_str());
+  const double shown = g_dist3 * 100.0;
+  if (real < 5.0 || real > 1000.0) {
+    MessageBoxW(g_wnd, Tr(L"Tape la distance réelle parcourue, en centimètres (entre 5 et 1000).", L"Type the real distance travelled, in centimetres (5 to 1000)."), Tr(L"Échelle", L"Scale"), MB_OK | MB_ICONINFORMATION);
+    return;
+  }
+  if (shown < 15.0) {
+    MessageBoxW(g_wnd, Tr(L"La distance affichée est trop petite pour corriger : clique « Départ ici », puis avance en ligne droite d'au moins 30 cm (idéalement 50 à 100) sans perdre le suivi.",
+                          L"The displayed distance is too small to fix: click “Start here”, then walk straight at least 30 cm (ideally 50 to 100) without losing tracking."),
+                Tr(L"Échelle", L"Scale"), MB_OK | MB_ICONINFORMATION);
+    return;
+  }
+  const double f = real / shown;
+  if (std::fabs(f - 1.0) < 0.01) {
+    MessageBoxW(g_wnd, Tr(L"L'échelle est déjà juste (écart de moins de 1 %).", L"The scale is already right (less than 1 % off)."), Tr(L"Échelle", L"Scale"), MB_OK | MB_ICONINFORMATION);
+    return;
+  }
+  const double nb = g_baseUsedMm * f;
+  std::wstring q = std::wstring(Tr(L"Affiché : ", L"Shown: ")) + Dec(shown, 0) + Tr(L" cm · réel : ", L" cm · real: ") + Dec(real, 0) + L" cm.\n" +
+                   Tr(L"La base entre les caméras passe de ", L"The camera baseline goes from ") + Dec(g_baseUsedMm, 2) + Tr(L" mm à ", L" mm to ") + Dec(nb, 2) + L" mm (×" + Dec(f, 3) + L").\n" +
+                   Tr(L"Le suivi va redémarrer. Corriger ?", L"Tracking will restart. Fix it?");
+  if (f < 0.6 || f > 1.6) q += Tr(L"\n\nL'écart est grand : vérifie ta mesure. Si elle est juste, la calibration est probablement mauvaise (refais-la).", L"\n\nThe gap is large: check your measurement. If it is right, the calibration is probably bad (redo it).");
+  if (MessageBoxW(g_wnd, q.c_str(), Tr(L"Corriger l'échelle", L"Fix the scale"), MB_YESNO | MB_ICONQUESTION) != IDYES) return;
+  wchar_t nbs[32];
+  swprintf(nbs, 32, L"%.2f", nb);   // point décimal : la sonde lit la base avec atof
+  SetText(ID_BASE, nbs);
+  if (!SaveFields()) return;
+  g_restartAfterStop = true;
+  g_restartDeadline = GetTickCount() + 8000;
+  StopProbe();
+}
+
 // ------------------------------------------------------------------ état de la fenêtre
 void UpdateState() {
   ScanProbes();
@@ -2567,6 +2648,13 @@ void UpdateState() {
   }
   SetTextIfChanged(H(ID_STATS), running && !g_lastStats.empty() ? LogToW(g_lastStats) : std::wstring());
   if (g_stopDeadline && running && (LONG)(GetTickCount() - g_stopDeadline) > 0) { KillProbe(); g_stopDeadline = 0; }
+
+  // « Corriger l'échelle » : on relance le suivi dès que l'ancien s'est arrêté
+  if (g_restartAfterStop) {
+    if (!g_procs.full && !g_procs.svc) { g_restartAfterStop = false; StartTracking(); }
+    else if ((LONG)(GetTickCount() - g_restartDeadline) > 0) g_restartAfterStop = false;
+  }
+  if (g_page == PG_TRACK) UpdateDist();
 
   // « Démarrer le suivi » demandé pendant le mode services : on attend qu'il ait rendu la caméra et le port série
   if (g_startAfterSvc) {
@@ -3011,6 +3099,19 @@ void CreateControls() {
   Mk(L"AR6Preview", nullptr, nullptr, 0, X + 26, 310, 640, 240, ID_PVW_TRK);
   Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS, X + PAD, 558, CWd - 2 * PAD, 20, ID_STATS);
 
+  CardBox(L"Échelle et distance", L"Scale and distance", X, 602, CWd, 140, 5);
+  {
+    HWND d = Mk(L"STATIC", nullptr, nullptr, SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS, X + PAD, 644, CWd - 2 * PAD - 40, 30, ID_DIST);
+    SendMessageW(d, WM_SETFONT, (WPARAM)g_fontBig, TRUE);
+  }
+  Button(L"Départ ici", L"Start here", X + PAD, 682, 140, 32, ID_DIST_ZERO);
+  Label(L"Distance réelle (cm)", L"Real distance (cm)", X + PAD + 152, 688, 150);
+  Edit(X + PAD + 308, 684, 62, ID_REALDIST, true);
+  Button(L"Corriger l'échelle", L"Fix the scale", X + PAD + 384, 682, 200, 32, ID_SCALEFIX);
+  Mk(L"STATIC", L"Départ ici, avance en ligne droite de 50 ou 100 cm (mesurés au mètre), lis la distance, tape la vraie distance, corrige.",
+     L"Start here, walk straight 50 or 100 cm (measured with a tape), read the distance, type the real one, fix.",
+     SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS, X + PAD, 718, CWd - 2 * PAD, 20, 0);
+
   // ---- page 6 : Journal (les messages d'ar6dof_probe, sur toute la page)
   g_buildPage = PG_LOG;
   CardBox(L"Journal", L"Log", X, 62, CWd, 628);
@@ -3037,6 +3138,7 @@ void CreateControls() {
      L"Stereo: depth comes from both cameras, tracking is precise and at the right scale. Mono camera: a single camera is used for tracking (less computation); depth is measured by moving your head, so the scale depends on the starting depth (average distance of objects in the room) and is then corrected in Unity. Applied the next time tracking starts.",
      SS_LEFT | SS_NOPREFIX, X + PAD, 470, CWd - 2 * PAD, 62, 0);
 
+  SetText(ID_REALDIST, L"100");
   g_buildPage = -1;
 }
 
@@ -3192,6 +3294,8 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
           UpdateState();
           break;
         case ID_A_RESTART: SendCmd('T'); break;
+        case ID_DIST_ZERO: if (code == BN_CLICKED) SendCmd('T'); break;
+        case ID_SCALEFIX: if (code == BN_CLICKED) FixScale(); break;
         case ID_A_FLOOR: SendCmd('V'); break;
         case ID_A_YAW: SendCmd('Z'); break;
         case ID_A_SWAP: SendCmd('x'); break;

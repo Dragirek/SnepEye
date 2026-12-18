@@ -570,7 +570,7 @@ static void StartParentWatch(DWORD pid) {
 
 // ---- Commandes communes au mode normal et au mode services -------------------------------------------------------------------------
 // Les commandes arrivent en UDP 127.0.0.1:9877 : un caractere (T V Z x c g f 0-6 u [ ] a - = Q) ou une ligne "PV <source>".
-// Il n'y a plus aucune fenetre ni aucune touche : tout est pilote par ar6dof_app (boutons) et par Unity.
+// Il n'y a plus aucune fenetre ni aucune touche : tout est pilote par SnepEye (boutons) et par Unity.
 
 // "PV n" : demande d'apercu (0 aucun, 1 camera stereo, 2 yeux, 3 bouche). A renvoyer au moins une fois par seconde : sans nouvelle demande
 // pendant 3 s l'apercu s'arrete seul (aucun cout si l'application ou Unity est ferme).
@@ -773,7 +773,7 @@ static void StereoPreviewThread(int ci, int ciR, int camW, int H, int fps, int f
 
 // ---- Mode services : ar6dof_probe --services ----------------------------------------------------------------------------------------
 // Ni camera stereo ouverte en permanence, ni suivi 6DoF, ni passthrough, ni Bluetooth : seulement ce qu'il faut pour regler le materiel
-// depuis ar6dof_app sans lancer Unity (calibration du montage de l'IMU, eye / mouth tracking, apercus des cameras).
+// depuis SnepEye sans lancer Unity (calibration du montage de l'IMU, eye / mouth tracking, apercus des cameras).
 // Les yeux et la bouche n'ouvrent leurs cameras que pendant un apercu ou une calibration.
 static int RunServices() {
   g_auto = true;
@@ -898,7 +898,7 @@ int main(int argc, char** argv) {
     std::string a = argv[i];
     if (a == "--auto") g_auto = true;                 // rejoue les réponses de la dernière fois, sans question
     else if (a == "--no-ble") noBle = true;            // ne pas ecouter la telecommande Bluetooth
-    else if (a == "--no-windows") {}                    // ancienne option : il n'y a plus aucune fenêtre OpenCV (tout se pilote depuis ar6dof_app et Unity)
+    else if (a == "--no-windows") {}                    // ancienne option : il n'y a plus aucune fenêtre OpenCV (tout se pilote depuis SnepEye et Unity)
     else if (a == "--services") services = true;        // sans caméra stéréo ni suivi 6DoF : IMU, yeux, bouche et aperçus seulement
     else if (a == "--parent" && i + 1 < argc) { long long pid = atoll(argv[++i]); if (pid > 0) StartParentWatch((DWORD)pid); }
     else if (a == "--cv-threads" && i + 1 < argc) cvThreads = std::max(1, atoi(argv[++i]));   // threads d'OpenCV (defaut 2)
@@ -1223,7 +1223,7 @@ int main(int argc, char** argv) {
   std::thread pump(PreviewPump, false);   // apercus des yeux / de la bouche, seulement quand ils sont demandes
   std::cout << "\nPilotage par l'application ou Unity (UDP 9877) : aucune fenetre, aucune touche.\n";
   // Les messages d'état (montage de l'IMU, suivi, vérification de la calibration) ne s'affichaient que dans les fenêtres :
-  // ils sont aussi écrits dans la console / le journal, que lit l'application ar6dof_app (boutons à la place des touches).
+  // ils sont aussi écrits dans la console / le journal, que lit l'application SnepEye (boutons à la place des touches).
   std::string lastMountMsg = mc.msg, lastTrackMsg = trackMsg, lastCheckMsg = checkMsg;
   std::deque<std::string> cmdQ;
   if (autoTrack && haveCalib) cmdQ.push_back("t");   // demarre le tracking des la premiere image
@@ -1656,6 +1656,18 @@ int main(int argc, char** argv) {
         snapT = Vec3{vo->t[0], vo->t[1], vo->t[2]};
         snapV = Vec3{vo->v[0], vo->v[1], vo->v[2]};
         snapT_s = tcap;
+        {   // distance depuis le départ, pour la page Suivi de l'application (échelle des déplacements) : track_status.json, 5 fois par seconde au plus
+          static double lastTs = -1e9;
+          if (tRead - lastTs > 0.2) {
+            lastTs = tRead;
+            const Vec3 pw = R_GV * snapT;   // monde : haut = Z
+            const double d3 = std::sqrt(snapT.x * snapT.x + snapT.y * snapT.y + snapT.z * snapT.z), dh = std::sqrt(pw.x * pw.x + pw.y * pw.y);
+            std::ostringstream o;
+            o << "{\"ok\":" << (vo->state == StereoVO::kOk ? "true" : "false") << ",\"dist\":" << d3 << ",\"distH\":" << dh << ",\"height\":" << pw.z
+              << ",\"baselineMm\":" << cv::norm(calib.T) * 1000.0 << "}";
+            WriteTextAtomic(ExeDir() + "\\track_status.json", o.str());
+          }
+        }
       }
     }
     // Pose "maintenant + prédiction". L'envoi à Unity est fait par le thread IMU (cadence de l'IMU, ~200 Hz) :

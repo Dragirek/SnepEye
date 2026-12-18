@@ -10,7 +10,7 @@ flowchart LR
     B --> C[Dernière compilation verte]
     C --> D[Artefact ar6dof-probe-win64]
     D --> E[Décompresser le zip]
-    E --> F[Lancer ar6dof_app.exe]
+    E --> F[Lancer SnepEye.exe]
 ```
 
 ## Étape 1 : se connecter à GitHub
@@ -41,11 +41,11 @@ Les artefacts sont **effacés par GitHub après 90 jours** (réglage par défaut
 ## Étape 6 : décompresser et lancer
 1. **Clic droit sur le zip > Extraire tout...** dans un dossier simple, par exemple `C:\AR6DoF`. Ne lance pas le programme depuis l'intérieur du zip.
 2. Si Windows a bloqué le fichier : clic droit sur le zip **avant** de l'extraire > *Propriétés* > coche **Débloquer** > OK.
-3. Double-clique **`ar6dof_app.exe`**. Windows peut afficher *« Windows a protégé votre ordinateur »* (le programme n'est pas signé) : clique **Informations complémentaires** puis **Exécuter quand même**.
+3. Double-clique **`SnepEye.exe`**. Windows peut afficher *« Windows a protégé votre ordinateur »* (le programme n'est pas signé) : clique **Informations complémentaires** puis **Exécuter quand même**.
 
-Le dossier contient : `ar6dof_app.exe` (fenêtre de contrôle), `ar6dof_probe.exe` (moteur de suivi), `ar6dof_audio.exe` (audio), `ar6dof_screen.dll` (capture d'écran pour Unity) et `calibration/`. **Garde-les ensemble.**
+Le dossier contient : `SnepEye.exe` (fenêtre de contrôle), `ar6dof_probe.exe` (moteur de suivi), `ar6dof_audio.exe` (audio), `ar6dof_screen.dll` (capture d'écran pour Unity) et `calibration/`. **Garde-les ensemble.**
 
-## Étape 7 : premier réglage dans ar6dof_app.exe
+## Étape 7 : premier réglage dans SnepEye.exe
 1. **Langue** : liste en bas à droite.
 2. Page **Caméra** : choisis ta caméra (*un module double* si une seule caméra donne gauche | droite, sinon *deux caméras séparées*) et un **Mode** (résolution et cadence ; « recommandé » est indiqué dans la liste).
 3. Page **Capteurs** : choisis le **port série** de l'IMU, puis *Calibrer le montage* (une seule fois).

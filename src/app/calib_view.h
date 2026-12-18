@@ -1,4 +1,4 @@
-// calib_view.h : tout ce que la page « Calibration » d'ar6dof_app a besoin de savoir, SANS aucune dépendance à Windows (testable sous Linux) :
+// calib_view.h : tout ce que la page « Calibration » d'SnepEye a besoin de savoir, SANS aucune dépendance à Windows (testable sous Linux) :
 //  - lecture de calib_status.json / calib_info.json écrits par ar6dof_probe (voir calib_session.h, StatusJson, et main.cpp, WriteCalibInfo)
 //  - les 16 poses à montrer (textes français / anglais, position de la mire « fantôme »)
 //  - projection d'une mire en perspective (pour dessiner les conseils)

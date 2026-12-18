@@ -10,7 +10,7 @@ flowchart LR
     B --> C[Latest green build]
     C --> D[Artifact ar6dof-probe-win64]
     D --> E[Unzip]
-    E --> F[Run ar6dof_app.exe]
+    E --> F[Run SnepEye.exe]
 ```
 
 ## Step 1: sign in to GitHub
@@ -41,11 +41,11 @@ GitHub **deletes artifacts after 90 days** (default): start a new build if the d
 ## Step 6: unzip and run
 1. **Right-click the zip > Extract All...** into a simple folder such as `C:\AR6DoF`. Do not run the program from inside the zip.
 2. If Windows blocked the file: right-click the zip **before** extracting > *Properties* > tick **Unblock** > OK.
-3. Double-click **`ar6dof_app.exe`**. Windows may show *"Windows protected your PC"* (the program is not signed): click **More info**, then **Run anyway**.
+3. Double-click **`SnepEye.exe`**. Windows may show *"Windows protected your PC"* (the program is not signed): click **More info**, then **Run anyway**.
 
-The folder holds `ar6dof_app.exe` (control window), `ar6dof_probe.exe` (tracking engine), `ar6dof_audio.exe` (audio), `ar6dof_screen.dll` (screen capture for Unity) and `calibration/`. **Keep them together.**
+The folder holds `SnepEye.exe` (control window), `ar6dof_probe.exe` (tracking engine), `ar6dof_audio.exe` (audio), `ar6dof_screen.dll` (screen capture for Unity) and `calibration/`. **Keep them together.**
 
-## Step 7: first setup in ar6dof_app.exe
+## Step 7: first setup in SnepEye.exe
 1. **Language**: list at the bottom right.
 2. **Camera** page: pick your camera (*dual module* if one camera gives left | right, otherwise *two separate cameras*) and a **Mode** (resolution and frame rate; "recommended" is marked in the list).
 3. **Sensors** page: pick the IMU **serial port**, then *Calibrate mounting* (once).

@@ -2,7 +2,7 @@
 
 # Guide: calibrate the camera properly
 
-Calibration teaches the program **how your camera distorts the image**, its focal length, and **where the two lenses are relative to each other**. Without it tracking drifts and menus are at the wrong distance. Plan **10 to 15 minutes**, once (redo it if you change or move a camera). Everything happens in **`ar6dof_app.exe` > Calibration page**.
+Calibration teaches the program **how your camera distorts the image**, its focal length, and **where the two lenses are relative to each other**. Without it tracking drifts and menus are at the wrong distance. Plan **10 to 15 minutes**, once (redo it if you change or move a camera). Everything happens in **`SnepEye.exe` > Calibration page**.
 
 ## What you need
 - A printed **black and white checkerboard**, preferably on **matte paper** (glossy paper reflects light).

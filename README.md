@@ -21,7 +21,7 @@ Un casque de réalité augmentée fait maison : deux caméras + une IMU (BNO085)
 ## En 5 lignes
 
 1. Sur GitHub, onglet **Actions** : télécharge le dernier programme compilé (`ar6dof-probe-win64`).
-2. Décompresse-le, lance **`ar6dof_app.exe`**, choisis ta caméra et le port de l'IMU, *Enregistrer*.
+2. Décompresse-le, lance **`SnepEye.exe`**, choisis ta caméra et le port de l'IMU, *Enregistrer*.
 3. Page **Calibration** : imprime un damier et suis les conseils (une dizaine de minutes).
 4. Copie `unity/Assets/AR6DoF` dans ton projet Unity 6 et suis [README_UNITY.md](unity/README_UNITY.md).
 5. Appuie sur *Play* : le casque affiche le passthrough et la barre de tâches VR.
@@ -30,7 +30,7 @@ Un casque de réalité augmentée fait maison : deux caméras + une IMU (BNO085)
 
 | Dossier | Rôle |
 |---|---|
-| `src/` | Programmes Windows en C++ : `ar6dof_probe` (suivi), `ar6dof_app` (fenêtre de contrôle), `ar6dof_audio` (moteur audio), `ar6dof_screen.dll` (capture d'écran pour Unity) |
+| `src/` | Programmes Windows en C++ : `ar6dof_probe` (suivi), `SnepEye` (fenêtre de contrôle), `ar6dof_audio` (moteur audio), `ar6dof_screen.dll` (capture d'écran pour Unity) |
 | `unity/` | Le dossier `Assets/AR6DoF` à copier dans Unity 6 |
 | `firmware/` | Programmes des cartes ESP32-C3 : IMU du casque et télécommande Bluetooth |
 | `calibration/` | Calibration d'exemple de la caméra |

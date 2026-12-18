@@ -28,7 +28,7 @@ Optional features cost **nothing** while they are switched off. The control app 
 ## Troubleshooting
 - **No Actions tab / no Artifacts section / no download button:** see the last section of the [beginner guide](getting-started.md).
 - **IMU at 0 Hz, ports, control app pages:** [French troubleshooting page](../fr/reference/depannage.md).
-- Still stuck: open an *Issue* on the repository and attach the **Journal** (log) page text from `ar6dof_app.exe`.
+- Still stuck: open an *Issue* on the repository and attach the **Journal** (log) page text from `SnepEye.exe`.
 
 ## How it fits together
-`ar6dof_app.exe` configures and launches `ar6dof_probe.exe` (camera + IMU + 6DoF tracking). Unity receives the pose and the image and shows everything in the headset.
+`SnepEye.exe` configures and launches `ar6dof_probe.exe` (camera + IMU + 6DoF tracking). Unity receives the pose and the image and shows everything in the headset.

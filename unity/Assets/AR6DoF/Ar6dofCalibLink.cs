@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace AR6DoF
 {
-    /// <summary>Ce que le suivi utilise en ce moment, ecrit par ar6dof_probe dans calib_info.json (la calibration elle-meme se fait dans ar6dof_app.exe).</summary>
+    /// <summary>Ce que le suivi utilise en ce moment, ecrit par ar6dof_probe dans calib_info.json (la calibration elle-meme se fait dans SnepEye.exe).</summary>
     [Serializable]
     public class CalInfoJson
     {

@@ -896,7 +896,7 @@ namespace AR6DoF
             var i = CalInfo();
             if (i != null && i.mismatch && !i.zoomConfirmed && i.zoomSource != "calib" && i.zoomSource != "manual")
                 return Ar6dofLoc.T("Zoom du mode pas encore mesure : bouge la tete quelques secondes pour que l'IMU le mesure");
-            return Ar6dofLoc.T("Calibration de la camera : dans ar6dof_app.exe, page Calibration");
+            return Ar6dofLoc.T("Calibration de la camera : dans SnepEye.exe, page Calibration");
         }
 
         // ================================================================== OPTIQUE
@@ -1394,7 +1394,7 @@ namespace AR6DoF
                 var st = et.Status;
                 var g = et.Gaze;
                 if (!et.Enabled) l1.text = Ar6dofLoc.T("Desactive : aucune camera, aucun port, aucune charge");
-                else if (!et.EngineOnline) l1.text = Ar6dofLoc.T("ar6dof_probe ne repond pas (coche Eye tracking dans l'application ar6dof_app)");
+                else if (!et.EngineOnline) l1.text = Ar6dofLoc.T("ar6dof_probe ne repond pas (coche Eye tracking dans l'application SnepEye)");
                 else l1.text = Ar6dofLoc.T("ar6dof_probe : en ligne") + (st.on ? "" : Ar6dofLoc.T(" (cameras arretees)"));
                 bool on = et.Enabled && et.EngineOnline;
                 l2.text = on ? Ar6dofLoc.F("Cameras : gauche {0}   droite {1}", CamTxt(st.camL, st.fpsL), CamTxt(st.camR, st.fpsR)) : "";
@@ -1543,7 +1543,7 @@ namespace AR6DoF
                 var st = mt.Status;
                 var m = mt.Mouth;
                 if (!mt.Enabled) l1.text = Ar6dofLoc.T("Desactive : aucune camera, aucun port, aucune charge");
-                else if (!mt.EngineOnline) l1.text = Ar6dofLoc.T("ar6dof_probe ne repond pas (coche Mouth tracking dans l'application ar6dof_app)");
+                else if (!mt.EngineOnline) l1.text = Ar6dofLoc.T("ar6dof_probe ne repond pas (coche Mouth tracking dans l'application SnepEye)");
                 else l1.text = Ar6dofLoc.T("ar6dof_probe : en ligne") + (st.on ? "" : Ar6dofLoc.T(" (camera arretee)"));
                 bool on = mt.Enabled && mt.EngineOnline;
                 l2.text = on ? Ar6dofLoc.F("Camera : {0}   Etalonnage : {1}", CamTxt(st.cam, st.fps), Ar6dofLoc.T(st.calibrated ? "fait" : "a faire")) : "";

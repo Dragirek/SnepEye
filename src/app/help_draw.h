@@ -1,4 +1,4 @@
-// Page « Aide » de ar6dof_app : diagrammes animés (style présentation d'entreprise) qui montrent, pour chaque choix, l'option conseillée.
+// Page « Aide » de SnepEye : diagrammes animés (style présentation d'entreprise) qui montrent, pour chaque choix, l'option conseillée.
 // Aucun code Windows ici : tout est dessiné par un petit rasteriseur logiciel (bords lissés par distance signée), donc testable sous Linux
 // (tests/help_draw_test.cpp écrit les images). L'application Windows n'a plus qu'à copier le tampon de pixels puis à écrire les textes
 // (Raster::texts) avec ses polices, par-dessus.
@@ -128,7 +128,7 @@ class Raster {
 struct Theme { Rgb bg, card, border, text, dim, accent, good; };
 
 const double kW = 692, kH = 612;           // taille logique de la page
-const int kSlides = 5;
+const int kSlides = 6;
 
 struct SlideText { const wchar_t* title[2]; const wchar_t* bullet[3][2]; const wchar_t* reco[2]; };
 
@@ -159,6 +159,11 @@ const SlideText kText[kSlides] = {
     {L"Un jeu et son menu sont liés : ils se déplacent ensemble. « Cacher le menu » ne laisse que le jeu.", L"A game and its menu are linked: they move together. \"Hide menu\" leaves only the game."},
     {L"Les sons de l'interface se règlent dans Paramètres > Interface > Sons.", L"Interface sounds are set in Settings > Interface > Sounds."}},
    {L"Conseillé : règle l'IPD cran par cran en regardant l'image entre chaque pas.", L"Recommended: set the IPD one notch at a time, looking at the image between steps."}},
+  {{L"Mesurer l'échelle des déplacements", L"Measure the movement scale"},
+   {{L"Pose le casque, clique « Départ ici », puis avance en ligne droite de 50 ou 100 cm (mesure-les au mètre).", L"Put the headset on, click “Start here”, then walk straight 50 or 100 cm (measure them with a tape)."},
+    {L"Lis la distance affichée, tape la distance réelle, clique « Corriger l'échelle » : le suivi redémarre.", L"Read the displayed distance, type the real one, click “Fix the scale”: tracking restarts."},
+    {L"Refais la mesure pour vérifier : l'affichage et ton mètre doivent s'accorder à 2 cm près.", L"Measure again to check: the display and your tape should agree within 2 cm."}},
+   {L"Mesure sur 1 m plutôt que 50 cm : l'erreur de lecture compte moins. Reste en ligne droite.", L"Measure over 1 m rather than 50 cm: reading error matters less. Walk in a straight line."}},
 };
 
 inline Rgb White() { return 0xFFFFFF; }
@@ -333,6 +338,30 @@ inline void Draw(Raster& r, const Theme& th, int slide, double t, bool en) {
     r.Text(400, 322, 200, 28, en ? L"Mouth and face: learned expressions" : L"Bouche et visage : expressions apprises", 0, th.dim, 5);
     r.Box(430, 268, 140, 10, 5, Mix(th.card, th.dim, 0.3));
     r.Box(430, 268, 140 * open, 10, 5, th.accent);
+  } else if (slide == 5) {   // ---- échelle : une règle, le casque avance, la distance affichée suit
+    const double cyc = std::fmod(t, 6.0);
+    const double go = Smooth((cyc - 1.0) / 3.5);   // 0 -> 1 : le casque avance de 0 à 100 cm
+    const double x0 = 90, x1 = 590, ry = 262;
+    r.Box(x0 - 12, ry - 9, x1 - x0 + 24, 18, 4, Mix(th.card, 0xE8D9A8, 0.8), th.border, 1.5);   // mètre ruban
+    for (int i = 0; i <= 20; i++) {
+      const double x = x0 + (x1 - x0) * i / 20.0, hh = (i % 10 == 0) ? 14 : (i % 2 == 0 ? 9 : 5);
+      r.Line(x, ry - 9, x, ry - 9 + hh, 0x3A3A3A, 1.5);
+    }
+    r.Text(x0 - 40, ry + 14, 80, 22, L"0", 1, th.text, 5);
+    r.Text((x0 + x1) / 2 - 40, ry + 14, 80, 22, L"50 cm", 1, th.text, 5);
+    r.Text(x1 - 40, ry + 14, 80, 22, L"100 cm", 1, th.text, 5);
+    const double hx = x0 + (x1 - x0) * go, hy = 176;   // tête avec le casque
+    r.Disc(hx, hy, 34, 34, Mix(0xF1C9A5, th.card, 0.1), ink, 2.5);
+    r.Box(hx - 38, hy - 14, 76, 26, 10, 0x1B1F27, th.accent, 2.5);
+    r.Disc(hx - 14, hy - 1, 5, 5, th.accent);
+    r.Disc(hx + 14, hy - 1, 5, 5, th.accent);
+    r.Line(hx, hy + 34, hx, ry - 12, th.dim, 1.5);
+    r.Disc(hx, ry, 5, 5, th.accent);
+    r.Line(x0, ry - 30, x0, ry - 12, th.good, 2.5);   // départ
+    r.Text(x0 - 40, ry - 56, 80, 22, en ? L"start" : L"départ", 0, th.good, 5);
+    const int shown = (int)std::round(100.0 * go);
+    r.Box(236, 78, 220, 44, 12, Mix(th.card, th.accent, 0.12), th.accent, 2);
+    r.Text(236, 78, 220, 44, (en ? L"Distance: " : L"Distance : ") + std::to_wstring(shown) + L" cm", 1, th.text, 5);
   } else {   // ---- dans le casque
     const double cyc = std::fmod(t, 9.0);
     const double hide = Smooth((cyc - 4.8) / 0.6) * (1 - Smooth((cyc - 8.0) / 0.6));   // 0 = menu visible, 1 = menu caché

@@ -31,8 +31,8 @@ Projet Unity 6, URP ou pipeline intégré. **API graphique : Direct3D 11 uniquem
 
 ---
 
-## 3. Première utilisation : l'application `ar6dof_app.exe` (une seule fois)
-Lance **`ar6dof_app.exe`** (double-clic, dans le même dossier qu'`ar6dof_probe.exe`) : une vraie fenêtre Windows, sans console ni questions à taper.
+## 3. Première utilisation : l'application `SnepEye.exe` (une seule fois)
+Lance **`SnepEye.exe`** (double-clic, dans le même dossier qu'`ar6dof_probe.exe`) : une vraie fenêtre Windows, sans console ni questions à taper.
 - **Langue** : français ou English (liste en bas à droite ; par défaut la langue de Windows).
 - **Caméra** : **Type** = *un module double* (une seule caméra qui donne l'image gauche | droite, comme une ELP) ou *deux caméras séparées* (tu choisis la gauche et la droite ; leurs images sont collées côte à côte, et comme elles ne sont pas synchronisées par le matériel, le suivi sera un peu moins précis qu'avec un module). La liste **Mode** est lue **sur la caméra** (modes MJPEG que Windows lui voit : taille et cadence réelles) ; avec deux caméras, seuls les modes communs aux deux sont proposés. Si la caméra ne répond pas (déjà utilisée par le suivi), des modes courants sont affichés à la place : arrête le suivi puis *Actualiser*. Ta taille perso reste possible (entrée *Personnalisé*). **Port de l'IMU** dans une liste (*Actualiser* si tu viens de brancher quelque chose) ; **cases à cocher** pour le reste (partage de l'image, télécommande Bluetooth, démarrage automatique du suivi, lecteur direct Media Foundation, eye tracking avec ses deux caméras...). *Parcourir…* pour le dossier de calibration, et la base réelle entre les objectifs en mm.
 - **Enregistrer** écrit `ar6dof_config.txt` (le fichier qu'Unity et `ar6dof_probe --auto` rejouent). **Démarrer le suivi** enregistre puis lance `ar6dof_probe.exe` **sans console ni fenêtres flottantes** ; le même bouton devient **Arrêter**. En bas : le journal du programme et ses statistiques en direct (caméra, suivi, délai, CPU).
@@ -40,7 +40,7 @@ Lance **`ar6dof_app.exe`** (double-clic, dans le même dossier qu'`ar6dof_probe.
 - **Aperçus des caméras** dans l'application (pages *Caméra* et *Yeux*) : image stéréo, caméras d'oeil, caméra de bouche, dans la fenêtre même (plus de fenêtres OpenCV flottantes). L'aperçu n'existe que tant que tu le regardes : `ar6dof_probe` ne copie et n'écrit aucune image sans demande (`PV n` en UDP 9877, renouvelé chaque demi-seconde, expire après 3 s ; mémoire partagée `Local\ar6dof_preview`, 800x300).
 - **Étalonnage des yeux et de la bouche sans lancer le suivi** : boutons dans les pages *Yeux* et *Bouche*. L'étalonnage des yeux se fait en plein écran (9 points) ; il utilise un champ de vision d'écran approximatif (réglable, 60° par défaut) : celui fait dans Unity, dans le casque, est plus fidèle. Les anciennes touches du clavier et les fenêtres OpenCV (`--no-windows` ne sert plus à rien, il est accepté sans effet) ont été retirées.
 - La fenêtre arrête le programme qu'elle a lancé quand tu la fermes (sauf *Laisser tourner quand je ferme cette fenêtre*). Quand Unity lance lui-même `ar6dof_probe.exe` (Launcher), l'application peut rester ouverte : ses boutons d'action fonctionnent aussi.
-- **Deux .exe, c'est normal** : `ar6dof_probe.exe` est le **moteur** (caméra, IMU, suivi 6DoF, envoi vers Unity, télécommande) ; `ar6dof_app.exe` est la **fenêtre de contrôle** qui le règle et le lance. Garde-les dans le même dossier. Unity n'a besoin que du moteur (le Launcher le démarre avec la configuration enregistrée).
+- **Deux .exe, c'est normal** : `ar6dof_probe.exe` est le **moteur** (caméra, IMU, suivi 6DoF, envoi vers Unity, télécommande) ; `SnepEye.exe` est la **fenêtre de contrôle** qui le règle et le lance. Garde-les dans le même dossier. Unity n'a besoin que du moteur (le Launcher le démarre avec la configuration enregistrée).
 - Look **Windows 11** : navigation à gauche par pages (*Caméra, Capteurs, Unity, Yeux, Suivi, Avancé*), réglages dans des cartes arrondies, cases à cocher et bouton principal à la **couleur d'accentuation de Windows**. La fenêtre suit le **thème de Windows** (mode sombre ou clair, barre de titre comprise) et change toute seule si tu modifies le réglage pendant qu'elle est ouverte.
 - **Suivi démarré tout seul** (case cochée par défaut) : sans suivi, Unity n'a pas de position, mais le dock et les écrans s'affichent quand même (devant toi) après 2 secondes ; le dock reste alors visible en permanence.
 
@@ -100,7 +100,7 @@ Puis : **supprime la Main Camera**, et ajoute `Ar6dofComposite.shader`, `Ar6dofS
 - **EventSystem** : créé automatiquement par le pointeur. Supprime le tien (ou garde-le, ça ne gêne pas).
 - **Main Camera** : supprime-la. Le passthrough crée une caméra par oeil.
 - **Ar6dofFloatingMenu, Ar6dofScreenPanel, Ar6dofBle, Ar6dofDeviceMenus, Ar6dofEyeTracker, Ar6dofEyeCalibration** : ajoutés automatiquement quand il le faut (ou obsolètes). Ne les ajoute pas.
-- Fichiers d'anciennes versions, supprimés du dépôt : `Ar6dofWindowPanel.cs`, `Ar6dofWidgetMenus.cs`, `Ar6dofStore.cs`, `Ar6dofCalibApp.cs`, `Ar6dofCalibWidgets.cs` et `Ar6dofStereoRig.cs`. S'il en reste dans ton projet Unity, supprime-les avec leur `.meta` (la calibration de la caméra se fait maintenant dans `ar6dof_app.exe`). Idem pour toute copie « ...1.cs » ou « ... (1).cs » (erreur *already contains a definition*).
+- Fichiers d'anciennes versions, supprimés du dépôt : `Ar6dofWindowPanel.cs`, `Ar6dofWidgetMenus.cs`, `Ar6dofStore.cs`, `Ar6dofCalibApp.cs`, `Ar6dofCalibWidgets.cs` et `Ar6dofStereoRig.cs`. S'il en reste dans ton projet Unity, supprime-les avec leur `.meta` (la calibration de la caméra se fait maintenant dans `SnepEye.exe`). Idem pour toute copie « ...1.cs » ou « ... (1).cs » (erreur *already contains a definition*).
 - **uWindowCapture** : plus utilisé, supprime-le.
 
 ---
@@ -170,7 +170,7 @@ Tout ça est **global** (pas lié à un projet Unity) : fichier `%APPDATA%\AR6Do
 Ces réglages ont leur propre fichier, mais ils suivent maintenant les boutons du bas : **Enregistrer** les garde (en même temps que le reste), **Annuler** revient au dernier enregistrement, **Par defaut** les remet à zéro (en aperçu). Les anciens boutons *Sauver / Recharger / Remettre à zéro* de l'onglet, en double, ont disparu.
 
 ### Les menus bougent quand tu marches ? Échelle des déplacements
-Les menus sont **fixes dans la pièce** (seul le dock te suit, aux pieds, et le clavier si *Suivi : OUI*). Si tu avances d'un mètre et qu'ils semblent reculer de 50 cm, c'est que le suivi sous-estime tes pas : le plus souvent, la **base entre les deux objectifs** (en mm) est mal renseignée dans `ar6dof_app` (60 mm sur une ELP), ou la calibration a été faite avec une mauvaise taille de case. Pour le vérifier : onglet *Appareils*, la ligne *hauteur des yeux* doit donner ta vraie hauteur. Pour corriger sans refaire la calibration : *Appareils* > *Suivi de la tete* > **Mesurer l'echelle** : clique *point de depart*, avance en ligne droite de la distance réglée (par défaut 100 cm, mesure-la au mètre), puis clique *Arrivee*. L'**échelle des déplacements** est réglée toute seule (le curseur permet aussi de la fixer à la main). Elle multiplie les déplacements de la tête (et la hauteur des yeux) ; l'image caméra n'est pas touchée.
+Les menus sont **fixes dans la pièce** (seul le dock te suit, aux pieds, et le clavier si *Suivi : OUI*). Si tu avances d'un mètre et qu'ils semblent reculer de 50 cm, c'est que le suivi sous-estime tes pas : le plus souvent, la **base entre les deux objectifs** (en mm) est mal renseignée dans `SnepEye` (60 mm sur une ELP), ou la calibration a été faite avec une mauvaise taille de case. Pour le vérifier : onglet *Appareils*, la ligne *hauteur des yeux* doit donner ta vraie hauteur. Pour corriger sans refaire la calibration : *Appareils* > *Suivi de la tete* > **Mesurer l'echelle** : clique *point de depart*, avance en ligne droite de la distance réglée (par défaut 100 cm, mesure-la au mètre), puis clique *Arrivee*. L'**échelle des déplacements** est réglée toute seule (le curseur permet aussi de la fixer à la main). Elle multiplie les déplacements de la tête (et la hauteur des yeux) ; l'image caméra n'est pas touchée.
 
 ---
 
@@ -219,7 +219,7 @@ Le bouton **+** de la barre crée un menu lié à un appareil (ar6dof_probe doit
 
 ## 11. Eye tracking (2 caméras d'oeil infrarouges)
 **Désactivé par défaut** : aucun port, aucun thread, caméras arrêtées.
-1. Dans `ar6dof_app.exe`, page *Yeux* : coche *Eye tracking*, choisis les caméras gauche et droite, *Enregistrer*. Tu peux y étalonner et voir les caméras sans lancer le suivi.
+1. Dans `SnepEye.exe`, page *Yeux* : coche *Eye tracking*, choisis les caméras gauche et droite, *Enregistrer*. Tu peux y étalonner et voir les caméras sans lancer le suivi.
 2. Roue > onglet **Appareils** > *Eye tracking* > *Eye tracking actif*. L'onglet montre l'état (programme en ligne, cadence, pupille vue ou non).
 3. **Etalonner (9 points)** : garde la tête immobile et suis des yeux le point noir au centre de la cible (orange = attends, vert = mesure). A la fin : l'erreur en degrés
    (bon : moins de 1,5) et un point vert qui suit ton regard. Enregistré dans `ar6dof_eye_cal.txt` ; à refaire si le casque bouge sur ta tête.
@@ -276,7 +276,7 @@ Ces deux applications s'ouvrent depuis **Apps** (aucun nouveau réglage de scèn
 | Tout est à l'envers | *Inverser verticalement le rendu* (réglages) ; pour les écrans, *Flip Y*. |
 | `[ble] ... a l'etape "lecture du service GATT"` | pilote Bluetooth capricieux : supprime « AR6DoF-Remote » des paramètres Bluetooth de Windows, rallume la télécommande. |
 | Télécommande non trouvée | firmware flashé ? moniteur série 115200 : « Bluetooth demarre... » ; nRF Connect doit voir « AR6DoF-Remote ». |
-| Pas d'eye tracking | case *Eye tracking* cochée dans `ar6dof_app` (ou question *Eye tracking* = 1 dans ar6dof_probe), bonnes caméras gauche / droite, onglet *Appareils* > *Eye tracking* actif. |
+| Pas d'eye tracking | case *Eye tracking* cochée dans `SnepEye` (ou question *Eye tracking* = 1 dans ar6dof_probe), bonnes caméras gauche / droite, onglet *Appareils* > *Eye tracking* actif. |
 
 ## 13. Conventions
 - Pose : X avant, Y gauche, Z haut (main droite) -> Unity (conversion dans `Ar6dofConvert`).

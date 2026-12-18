@@ -23,6 +23,7 @@
 #include <winrt/Windows.Devices.Bluetooth.h>
 #include <winrt/Windows.Devices.Bluetooth.Advertisement.h>
 #include <winrt/Windows.Devices.Bluetooth.GenericAttributeProfile.h>
+#include "ble_radio.h"
 
 namespace wb = winrt::Windows::Devices::Bluetooth;
 namespace wa = winrt::Windows::Devices::Bluetooth::Advertisement;
@@ -78,6 +79,8 @@ void Forward(Ctx& c, const uint8_t* b, uint32_t n) {
 const char* g_step = "";   // dernière étape tentée (pour savoir où une erreur Windows s'est produite)
 
 uint64_t FindRemote(const LogFn& log) {
+  static bool radioSaid = false;
+  EnsureBluetoothOn(log, radioSaid);   // Bluetooth coupé dans Windows : on l'allume avant de chercher
   std::atomic<uint64_t> found{0};
   std::atomic<uint32_t> seen{0};
   std::atomic<int> stopErr{0};

@@ -20,6 +20,7 @@
 #include <winrt/Windows.Devices.Bluetooth.h>
 #include <winrt/Windows.Devices.Bluetooth.Advertisement.h>
 #include <winrt/Windows.Devices.Bluetooth.GenericAttributeProfile.h>
+#include "ble_radio.h"
 
 namespace wb = winrt::Windows::Devices::Bluetooth;
 namespace wa = winrt::Windows::Devices::Bluetooth::Advertisement;
@@ -122,6 +123,8 @@ void ManagerLoop() {
     bool want = now < g_scanUntil.load();
     if (want && !scanning) {
       try {
+        static bool radioSaid = false;
+        if (g_log) ar6ble::EnsureBluetoothOn(g_log, radioSaid);   // Bluetooth coupé dans Windows : on l'allume avant de chercher
         watcher = wa::BluetoothLEAdvertisementWatcher();
         watcher.ScanningMode(scanMode);
         tok = watcher.Received([](wa::BluetoothLEAdvertisementWatcher const&, wa::BluetoothLEAdvertisementReceivedEventArgs const& a) {

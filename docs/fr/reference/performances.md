@@ -2,7 +2,7 @@
 
 # Performances, mode services, aperçus
 
-`ar6dof_probe --services` (lancé par `ar6dof_app.exe`) n'a ni suivi stéréo, ni Bluetooth, ni passthrough : seulement l'IMU (étalonnage du montage), les caméras d'oeil / de bouche (étalonnage) et les aperçus, pour tout régler **sans lancer le suivi**. Les aperçus (`PV n` sur UDP 9877 : 1 stéréo, 2 yeux, 3 bouche, renouvelé au moins chaque seconde, expire après 3 s) passent par la mémoire partagée `Local\ar6dof_preview` (800x300 BGRA) et ne coûtent rien tant qu'on ne les demande pas, dans l'application comme dans le menu Unity.
+`ar6dof_probe --services` (lancé par `SnepEye.exe`) n'a ni suivi stéréo, ni Bluetooth, ni passthrough : seulement l'IMU (étalonnage du montage), les caméras d'oeil / de bouche (étalonnage) et les aperçus, pour tout régler **sans lancer le suivi**. Les aperçus (`PV n` sur UDP 9877 : 1 stéréo, 2 yeux, 3 bouche, renouvelé au moins chaque seconde, expire après 3 s) passent par la mémoire partagée `Local\ar6dof_preview` (800x300 BGRA) et ne coûtent rien tant qu'on ne les demande pas, dans l'application comme dans le menu Unity.
 Les fenêtres OpenCV et les touches du clavier ont été retirées : tout se commande depuis l'application, Unity ou l'UDP 9877.
 
 ## Performances (CPU et latence)
@@ -16,7 +16,7 @@ Les fenêtres OpenCV et les touches du clavier ont été retirées : tout se com
 - **Écran virtuel qui épouse la source** : quand la fenêtre ou l'écran capturé change de forme (par exemple une fenêtre 4:3 devenue 21:9), l'écran virtuel suit le nouveau rapport en gardant à peu près la même surface (au plus 2,4 m de haut).
 
 ## Mode de suivi : stéréo ou une caméra (v82–v86)
-Page *Avancé* de `ar6dof_app.exe`, carte *Mode de suivi* (option `trackmode`, prise en compte au prochain démarrage du suivi) :
+Page *Avancé* de `SnepEye.exe`, carte *Mode de suivi* (option `trackmode`, prise en compte au prochain démarrage du suivi) :
 - **Stéréo** (par défaut, conseillé) : la profondeur vient des deux caméras ; suivi précis et à la bonne échelle.
 - **Une caméra** : seule l'image de gauche sert au suivi (l'image de droite n'est même plus décodée : moins de CPU). La profondeur des nouveaux points est inconnue ; elle est supposée égale à la *profondeur de départ* (`monodepth`, en cm, distance moyenne des objets de la pièce) puis affinée par triangulation en bougeant la tête. **Limite** : l'échelle des déplacements dépend de cette valeur ; corrige-la dans Unity avec « Échelle des déplacements ». Testé seulement sur une scène simulée (`tests/vo_mono_test.cpp` : stéréo 0,300 m, une caméra 0,300 m avec la bonne profondeur, 0,75 avec une profondeur fausse de 2,5x), pas encore sur un vrai casque.
 

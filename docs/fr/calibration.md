@@ -2,7 +2,7 @@
 
 # Guide : calibrer la caméra proprement
 
-La calibration apprend à ton programme **comment ta caméra déforme l'image**, sa focale, et **où sont les deux objectifs l'un par rapport à l'autre**. Sans elle, le suivi dérive et les menus ne sont pas à la bonne distance. Compte **10 à 15 minutes**, une seule fois (à refaire si tu changes ou déplaces une caméra). Tout se fait dans **`ar6dof_app.exe` > page Calibration**, aucune autre application.
+La calibration apprend à ton programme **comment ta caméra déforme l'image**, sa focale, et **où sont les deux objectifs l'un par rapport à l'autre**. Sans elle, le suivi dérive et les menus ne sont pas à la bonne distance. Compte **10 à 15 minutes**, une seule fois (à refaire si tu changes ou déplaces une caméra). Tout se fait dans **`SnepEye.exe` > page Calibration**, aucune autre application.
 
 ## Ce qu'il te faut
 - Un **damier noir et blanc** imprimé (une grille de carrés alternés), de préférence en **papier mat** (le papier brillant fait des reflets).
