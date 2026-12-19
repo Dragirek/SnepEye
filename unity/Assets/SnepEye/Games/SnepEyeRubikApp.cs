@@ -8,8 +8,8 @@ using UnityEngine.UI;
 namespace SnepEye
 {
     /// <summary>
-    /// Rubik's Cube et ses cousins : du 2x2x2 au 100x100x100, et des puzzles en pave (domino, tour, plaque...). On tourne une tranche a la main en glissant (ou le puzzle entier), on le melange,
-    /// et la RESOLUTION AUTOMATIQUE se regarde en 3D : solveur de Kociemba pour le 3x3x3 (une vingtaine de mouvements), retour arriere des mouvements joues pour les autres tailles. La resolution se met
+    /// Rubik's Cube (du 2x2x2 au 100x100x100), Pyraminx, Megaminx et Skewb. On tourne une couche a la main en glissant (ou le puzzle entier), on le melange,
+    /// et la RESOLUTION AUTOMATIQUE se regarde en 3D : solveur de Kociemba pour le 3x3x3 (une vingtaine de mouvements), retour arriere des mouvements joues pour tous les autres. La resolution se met
     /// en pause n'importe ou (meme au milieu d'un tour), s'arrete, se regle en vitesse, et le nombre de mouvements est compte (toi, melange, solveur). Le puzzle tourne lentement sur lui-meme
     /// tant qu'on n'y touche pas (ca se coupe). Le calcul de la solution tourne dans un autre thread : le casque ne saccade pas.
     /// </summary>
@@ -18,12 +18,12 @@ namespace SnepEye
         enum Mode { Idle, Scramble, Solve }
 
         const string PrefSpeed = "snepeye_rubik_speed", PrefShape = "snepeye_rubik_shape", PrefSize = "snepeye_rubik_size", PrefSpin = "snepeye_rubik_spin";
-        static readonly string[] Shapes = { "Cube", "Domino", "Tour haute", "Pave", "Plaque", "Tour double" };
+        static readonly string[] Shapes = { "Cube", "Pyraminx", "Megaminx", "Skewb" };
 
         readonly SnepEyeRubikGeo geo = new SnepEyeRubikGeo();   // pont vers le solveur de Kociemba (3x3x3 seulement)
         readonly System.Random rnd = new System.Random();
-        SnepEyePuzzle pz;
-        SnepEyeRubik3D v3;
+        ISnepEyeTwist pz;                      // le cube (SnepEyePuzzle) ou un puzzle a facettes (SnepEyeTwisty)
+        ISnepEyeTwistView v3;
         Mode mode = Mode.Idle;
         List<SnepEyePuzzle.Move> queue = new List<SnepEyePuzzle.Move>();   // mouvements a jouer
         int qi;                                // prochain mouvement de la file
@@ -36,17 +36,18 @@ namespace SnepEye
         int userMoves, scrambleLen, solverMoves;
         string note = "";
         float speed = 2.5f;                    // mouvements par seconde du solveur
-        int shape, size = 3, thick = 1;
+        int shape, size = 3;
         bool spin = true;
 
         Text statusText, countText, solText, pauseText;
 
-        public SnepEyeRubikApp(SnepEyeDock d) : base(d, "rubik", "Rubik's Cube", "rubik", "Rubik's Cube : du 2x2x2 au 100x100x100 et en pave, melange-le, tourne-le ou regarde le solveur le resoudre en 3D, avec pause et compteur de mouvements.", 600f)
+        public SnepEyeRubikApp(SnepEyeDock d) : base(d, "rubik", "Rubik's Cube", "rubik", "Rubik's Cube, Pyraminx, Megaminx ou Skewb : melange-le, tourne-le ou regarde le solveur le resoudre en 3D, avec pause et compteur de mouvements.", 600f)
         {
             try
             {
                 speed = Mathf.Clamp(PlayerPrefs.GetFloat(PrefSpeed, 2.5f), 0.5f, 12f);
-                shape = Mathf.Clamp(PlayerPrefs.GetInt(PrefShape, 0), 0, Shapes.Length - 1);
+                shape = PlayerPrefs.GetInt(PrefShape, 0);
+                if (shape < 0 || shape >= Shapes.Length) shape = 0;   // anciennes formes (pave, tour...) retirees
                 size = Mathf.Clamp(PlayerPrefs.GetInt(PrefSize, 3), 2, SnepEyePuzzle.MaxDim);
                 spin = PlayerPrefs.GetInt(PrefSpin, 1) != 0;
             }
@@ -55,30 +56,27 @@ namespace SnepEye
         }
 
         // ---------------------------------------------------------------- formes
-        static void Dims(int shape, int n, out int a, out int b, out int c)
+        SnepEyePuzzle Cube { get { return pz as SnepEyePuzzle; } }
+        bool IsCube { get { return shape == 0; } }
+        bool Is333 { get { return IsCube && size == 3; } }
+
+        ISnepEyeTwist MakePuzzle()
         {
-            a = n; b = n; c = n;
-            switch (shape)
+            if (shape != 0)
             {
-                case 1: c = Math.Max(1, n - 1); break;         // domino : un cube auquel il manque une couche
-                case 2: c = n + 1; break;                       // tour : une couche de plus
-                case 3: b = n + 1; c = n + 2; break;            // pave : trois cotes differents
-                case 4: c = 1; break;                           // plaque : une seule couche d'epaisseur (a 3x3x1 : le « Floppy »)
-                case 5: c = 2 * n; break;                       // tour double
+                try
+                {
+                    return new SnepEyeTwisty(shape == 1 ? SnepEyeTwisty.Kind.Pyraminx : (shape == 2 ? SnepEyeTwisty.Kind.Megaminx : SnepEyeTwisty.Kind.Skewb));
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning("SnepEye : puzzle " + Shapes[shape] + " impossible, retour au cube : " + e.Message);
+                    shape = 0;
+                    note = SnepEyeLoc.T("Ce puzzle n'a pas pu etre construit : retour au cube.");
+                }
             }
-            int m = SnepEyePuzzle.MaxDim;
-            a = Math.Min(a, m); b = Math.Min(b, m); c = Math.Min(c, m);
+            return new SnepEyePuzzle(size, size, size);
         }
-
-        SnepEyePuzzle MakePuzzle()
-        {
-            int a, b, c;
-            Dims(shape, size, out a, out b, out c);
-            return new SnepEyePuzzle(a, b, c);
-        }
-
-        int MaxDim { get { return Math.Max(pz.dim[0], Math.Max(pz.dim[1], pz.dim[2])); } }
-        bool Is333 { get { return pz.dim[0] == 3 && pz.dim[1] == 3 && pz.dim[2] == 3; } }
 
         void Save()
         {
@@ -95,12 +93,11 @@ namespace SnepEye
         void NewPuzzle()
         {
             Halt(false);
+            note = "";
             pz = MakePuzzle();
-            thick = 1;
             userMoves = scrambleLen = solverMoves = 0;
             solution = new List<SnepEyePuzzle.Move>();
             mixed = false; bannerShown = false;
-            note = "";
             Save();
             ClearBanner();
             Rebuild();
@@ -108,7 +105,7 @@ namespace SnepEye
 
         void NextShape() { shape = (shape + 1) % Shapes.Length; NewPuzzle(); }
         void ChangeSize(int d) { int n = Mathf.Clamp(size + d, 2, SnepEyePuzzle.MaxDim); if (n == size) return; size = n; NewPuzzle(); }
-        void ToggleSpin() { spin = !spin; Save(); if (v3 != null) v3.autoSpin = spin; Rebuild(); }
+        void ToggleSpin() { spin = !spin; Save(); if (v3 != null) v3.SetAutoSpin(spin); Rebuild(); }
 
         // ---------------------------------------------------------------- cycle de vie
         protected override void GameReset()
@@ -161,16 +158,14 @@ namespace SnepEye
             refreshers.Add(() => { if (pauseText != null) pauseText.text = SnepEyeLoc.T(paused ? "Reprendre" : "Pause"); });
             SliderRow("Vitesse", 0.5f, 12f, () => speed, v => { speed = v; try { PlayerPrefs.SetFloat(PrefSpeed, v); } catch (Exception) { } }, v => v.ToString("0.0") + " /s");
 
-            Lbl(SnepEyeLoc.T("Puzzle") + " : " + pz.dim[0] + " x " + pz.dim[1] + " x " + pz.dim[2], 34, 22, TextAnchor.MiddleCenter);
+            Lbl(IsCube ? SnepEyeLoc.T("Puzzle") + " : " + size + " x " + size + " x " + size : SnepEyeLoc.T(Shapes[shape]), 34, 22, TextAnchor.MiddleCenter);
             BtnRow(48f, 20,
                 SnepEyeLoc.T("Forme") + " : " + SnepEyeLoc.T(Shapes[shape]), (Action)NextShape,
                 SnepEyeLoc.T("Rotation lente") + " : " + SnepEyeLoc.T(spin ? "oui" : "non"), (Action)ToggleSpin);
-            BtnRow(48f, 20, "-10", (Action)(() => ChangeSize(-10)), "-1", (Action)(() => ChangeSize(-1)), "+1", (Action)(() => ChangeSize(1)), "+10", (Action)(() => ChangeSize(10)));
-            int maxThick = Mathf.Max(2, MaxDim - 1);
-            SliderRow("Epaisseur de la tranche", 1f, maxThick, () => thick, v => { thick = Mathf.Clamp(Mathf.RoundToInt(v), 1, maxThick); if (v3 != null) v3.width = thick; }, v => Mathf.RoundToInt(v).ToString(), 54f, true);
+            if (IsCube) BtnRow(48f, 20, "-10", (Action)(() => ChangeSize(-10)), "-1", (Action)(() => ChangeSize(-1)), "+1", (Action)(() => ChangeSize(1)), "+10", (Action)(() => ChangeSize(10)));
 
-            Para("Glisse sur une face pour tourner la tranche touchee (son epaisseur se regle au-dessus). Glisse a cote du puzzle pour le faire pivoter. Le calage se fait au quart de tour le plus proche, ou au demi-tour quand la section n'est pas carree.", 80, 17);
-            if (MaxDim >= 30) Para("Tres grand puzzle : chaque tour demande un temps de calcul, le melange est lent.", 44, 17);
+            Para("Glisse sur une face (un autocollant) pour tourner sa couche. Glisse a cote du puzzle pour le faire pivoter. Le calage se fait au pas de rotation le plus proche.", 62, 17);
+            if (IsCube && size >= 30) Para("Tres grand puzzle : chaque tour demande un temps de calcul, le melange est lent.", 44, 17);
             solText = Para("", 80, 18);
 
             var tb = EnsureTable(new Color(0.08f, 0.10f, 0.16f));
@@ -178,9 +173,10 @@ namespace SnepEye
             {
                 try
                 {
-                    v3 = new SnepEyeRubik3D(tb, pz);
-                    v3.allowTurn = CanUserTurn; v3.onUserMove = OnUserMove;
-                    v3.autoSpin = spin; v3.width = Mathf.Clamp(thick, 1, Mathf.Max(1, MaxDim - 1));
+                    if (IsCube) v3 = new SnepEyeRubik3D(tb, Cube);
+                    else v3 = new SnepEyeTwisty3D(tb, (SnepEyeTwisty)pz);
+                    v3.SetCallbacks(CanUserTurn, OnUserMove);
+                    v3.SetAutoSpin(spin);
                 }
                 catch (Exception e) { Fail3D(e); v3 = null; }
             }
@@ -203,15 +199,9 @@ namespace SnepEye
             note = "";
             ClearBanner(); bannerShown = false;
             Play(SnepEyeGameSound.Id.Clack, 0.35f);
-            if (pz.IsSolved()) { pz.hist.Clear(); if (mixed) ShowDone("Bravo !"); }
+            if (pz.IsSolved()) { pz.ClearHistory(); if (mixed) ShowDone("Bravo !"); }
             else mixed = true;
             RefreshTexts();
-        }
-
-        int ScrambleLength()
-        {
-            int m = MaxDim;
-            return m <= 2 ? 12 : (m == 3 ? 20 : Math.Min(70, 15 + 3 * m));
         }
 
         void Scramble()
@@ -219,13 +209,11 @@ namespace SnepEye
             if (Busy) return;
             ClearBanner(); bannerShown = false;
             queue = new List<SnepEyePuzzle.Move>();
-            int len = ScrambleLength();
-            int maxW = MaxDim >= 4 ? Math.Max(1, MaxDim / 2) : 1;
+            int len = pz.ScrambleLength;
             SnepEyePuzzle.Move? last = null;
-            // RandomMove ne propose que des mouvements permis (quart de tour seulement si la section est carree, jamais tout le puzzle)
             for (int i = 0; i < len; i++)
             {
-                var m = pz.RandomMove(rnd, last, maxW);
+                var m = pz.RandomMove(rnd, last);
                 queue.Add(m);
                 last = m;
             }
@@ -241,7 +229,7 @@ namespace SnepEye
             if (Busy) return;
             if (pz.IsSolved()) { note = SnepEyeLoc.T("Le cube est deja resolu : melange-le d'abord."); RefreshTexts(); return; }
             ClearBanner(); bannerShown = false;
-            if (Is333 && pz.ToGeo(geo))
+            if (Is333 && Cube.ToGeo(geo))
             {
                 var cp = new int[8]; var co = new int[8]; var ep = new int[12]; var eo = new int[12];
                 geo.ToCubie(cp, co, ep, eo);
@@ -268,7 +256,7 @@ namespace SnepEye
             try { sol = t != null ? t.Result : null; } catch (Exception e) { Debug.LogWarning("SnepEye : solveur du Rubik's Cube : " + e.Message); }
             if (sol == null) { note = SnepEyeLoc.T("Pas de solution trouvee (calcul annule ou trop long)."); RefreshTexts(); return; }
             var list = new List<SnepEyePuzzle.Move>(sol.Length);
-            for (int i = 0; i < sol.Length; i++) list.Add(pz.SolverMove(sol[i]));
+            for (int i = 0; i < sol.Length; i++) list.Add(Cube.SolverMove(sol[i]));
             solution = list;
             queue = new List<SnepEyePuzzle.Move>(list); qi = 0; solverMoves = 0;
             mode = list.Count > 0 ? Mode.Solve : Mode.Idle;
@@ -346,7 +334,7 @@ namespace SnepEye
             queue.Clear(); qi = 0;
             if (was == Mode.Solve && pz.IsSolved())
             {
-                pz.hist.Clear();
+                pz.ClearHistory();
                 note = SnepEyeLoc.F("Resolu en {0} mouvements.", solverMoves);
                 ShowDone("Resolu !");
             }
@@ -384,7 +372,7 @@ namespace SnepEye
             if (from > 0) sb.Append("... ");
             for (int i = from; i < from + shown; i++)
             {
-                string n = SnepEyePuzzle.Name(solution[i]);
+                string n = pz.MoveName(solution[i]);
                 if (i < solverMoves) sb.Append("<color=#6f7f90>").Append(n).Append("</color>");
                 else if (i == solverMoves && mode == Mode.Solve) sb.Append("<b><color=#ffd54a>").Append(n).Append("</color></b>");
                 else sb.Append(n);

@@ -9,7 +9,7 @@ namespace SnepEye
     /// une normale et une couleur (celle de sa face d'origine) ; un mouvement tourne tous les autocollants d'une tranche autour d'un axe. 6 N^2 autocollants pour un cube N.
     /// Meme repere que SnepEyeRubikGeo : x a droite, y en haut, z vers l'arriere (la face F est du cote de -z) ; faces 0..5 = U R F D L B.
     /// </summary>
-    public sealed class SnepEyePuzzle
+    public sealed class SnepEyePuzzle : ISnepEyeTwist
     {
         public const int MaxDim = 100;
 
@@ -152,6 +152,24 @@ namespace SnepEye
             }
             hist.Add(m);
             if (hist.Count > 5000) hist.RemoveRange(0, hist.Count - 5000);   // garde-fou : un joueur acharne n'epuise pas la memoire
+        }
+
+        // ---- ISnepEyeTwist
+        public void ClearHistory() { hist.Clear(); }
+        public string MoveName(Move m) { return Name(m); }
+        public float MoveDegrees(Move m) { return Degrees(m); }
+        public Move RandomMove(Random rnd, Move? last)
+        {
+            int mx = Math.Max(dim[0], Math.Max(dim[1], dim[2]));
+            return RandomMove(rnd, last, mx >= 4 ? Math.Max(1, mx / 2) : 1);   // les grands cubes melangent aussi des tranches epaisses
+        }
+        public int ScrambleLength
+        {
+            get
+            {
+                int m = Math.Max(dim[0], Math.Max(dim[1], dim[2]));
+                return m <= 2 ? 12 : (m == 3 ? 20 : Math.Min(70, 15 + 3 * m));
+            }
         }
 
         public static Move Inverse(Move m) { return new Move(m.axis, m.lo, m.hi, 4 - m.q); }

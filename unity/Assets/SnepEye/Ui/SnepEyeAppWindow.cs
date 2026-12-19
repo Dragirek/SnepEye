@@ -198,7 +198,7 @@ namespace SnepEye
 
         // ------------------------------------------------------------------ SnepEyeDockApp
         public override Transform AnimRoot { get { return canvas != null ? canvas.transform : null; } }
-        public override string TooltipText() { return SnepEyeLoc.T(title) + (string.IsNullOrEmpty(description) ? "" : " - " + SnepEyeLoc.T(description)); }
+        public override string TooltipText() { return SnepEyeLoc.T(title); }   // le NOM de l'application seulement (la description longue est dans la fenetre)
 
         public override void Activate(bool on)
         {

@@ -26,7 +26,12 @@ namespace SnepEye
             }
             string s = text != null ? text() : "";
             label.text = SnepEyeLoc.T(s);
-            ((RectTransform)tip.transform).sizeDelta = new Vector2(Mathf.Max(120f, label.text.Length * 14f + 30f), 40f);
+            label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            label.alignment = TextAnchor.MiddleCenter;
+            // la largeur suit le texte reellement affiche (et non un nombre de lettres suppose) : plus de longue barre vide
+            float w = Mathf.Clamp(label.preferredWidth + 36f, 90f, 900f);
+            ((RectTransform)tip.transform).sizeDelta = new Vector2(w, 40f);
+            ((RectTransform)label.transform).sizeDelta = new Vector2(w, 40f);
             tip.SetActive(s.Length > 0);
         }
 

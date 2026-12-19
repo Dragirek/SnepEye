@@ -10,7 +10,7 @@ namespace SnepEye
     /// FAIT PIVOTER. A l'arrivee la tranche se cale sur le quart de tour le plus proche (ou le demi-tour si la section n'est pas carree). Un puzzle laisse tranquille tourne lentement sur lui-meme.
     /// Un tour joue par le programme (melange, solveur) se fait avec Begin / SetProgress / End, tout est recale sur SnepEyePuzzle a chaque fin de tour : aucune derive.
     /// </summary>
-    public sealed class SnepEyeRubik3D
+    public sealed class SnepEyeRubik3D : ISnepEyeTwistView
     {
         const float Size = 0.156f;          // le plus grand cote du puzzle, en metres (comme l'ancien cube 3x3x3)
         const float SpinDegPerSec = 7f;     // rotation lente quand on n'y touche pas
@@ -56,10 +56,13 @@ namespace SnepEye
         public Action<SnepEyePuzzle.Move> onUserMove;
         /// <summary>Le joueur peut-il tourner une couche en ce moment ? (pas pendant le melange ou la resolution)</summary>
         public Func<bool> allowTurn;
-        /// <summary>Epaisseur (en couches) de la tranche tournee a la main.</summary>
-        public int width = 1;
+        /// <summary>Epaisseur (en couches) de la tranche tournee a la main : toujours une seule couche.</summary>
+        int width { get { return 1; } }
         /// <summary>Rotation lente sur lui-meme quand personne n'y touche.</summary>
         public bool autoSpin = true;
+
+        public void SetCallbacks(Func<bool> allow, Action<SnepEyePuzzle.Move> onMove) { allowTurn = allow; onUserMove = onMove; }
+        public void SetAutoSpin(bool on) { autoSpin = on; }
 
         /// <summary>Un glissement ou un calage est en cours : le programme ne lance pas de tour a lui.</summary>
         public bool Busy { get { return mode == Mode.Layer || mode == Mode.Snap; } }
@@ -74,7 +77,7 @@ namespace SnepEye
             table.Grow(-0.15f, 0.15f, -0.15f, 0.15f, 0f);   // pas de plateau : seulement la zone qui sert a placer le jeu
             holder = new GameObject("RubikZone").transform;
             holder.SetParent(table.content, false);
-            holder.localPosition = new Vector3(0f, 0.10f, 0f);
+            holder.localPosition = new Vector3(0f, 0.16f, 0f);   // le coin le plus bas d'un cube qui tourne est a 0,135 m du centre : il ne doit jamais toucher la fenetre
             var zone = holder.gameObject.AddComponent<BoxCollider>();   // zone de saisie : le puzzle et son entourage
             zone.size = new Vector3(0.30f, 0.30f, 0.30f);
             var pick = holder.gameObject.AddComponent<SnepEyeRubikPick>();
@@ -410,11 +413,26 @@ namespace SnepEye
     public sealed class SnepEyeRubikPick : MonoBehaviour, ISnepEyePointerTarget, ISnepEyePointerDrag
     {
         public SnepEyeRubik3D cube;
+        public SnepEyeTwisty3D twist;
         public void OnPointerEnter() { }
         public void OnPointerExit() { }
         public void OnPointerHover(Vector3 worldPoint) { }
-        public void OnPointerDown(Vector3 worldPoint, int button) { if (button == 0 && cube != null) cube.PointerDown(SnepEyePointer.LastRay); }
-        public void OnPointerUp(Vector3 worldPoint, int button) { if (button == 0 && cube != null) cube.PointerUp(); }
-        public void OnDrag(Ray ray) { if (cube != null) cube.PointerDrag(ray); }
+        public void OnPointerDown(Vector3 worldPoint, int button)
+        {
+            if (button != 0) return;
+            if (cube != null) cube.PointerDown(SnepEyePointer.LastRay);
+            else if (twist != null) twist.PointerDown(SnepEyePointer.LastRay);
+        }
+        public void OnPointerUp(Vector3 worldPoint, int button)
+        {
+            if (button != 0) return;
+            if (cube != null) cube.PointerUp();
+            else if (twist != null) twist.PointerUp();
+        }
+        public void OnDrag(Ray ray)
+        {
+            if (cube != null) cube.PointerDrag(ray);
+            else if (twist != null) twist.PointerDrag(ray);
+        }
     }
 }

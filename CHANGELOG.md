@@ -2,6 +2,13 @@
 
 Les versions les plus récentes sont en haut. Le mode d'emploi et la description actuelle des fonctions sont dans `README.md` et `unity/README_UNITY.md`.
 
+## v108 : Pyraminx, Megaminx, Skewb ; Rubik sans pavés ; infobulle du dock
+- **Rubik** : le jeu propose *Cube* (2 à 100), *Pyraminx*, *Megaminx* et *Skewb* (nouveaux `SnepEyeTwisty.cs` et `SnepEyeTwisty3D.cs`). Les pavés (domino, tour, plaque…) et le curseur d'épaisseur de tranche sont retirés. Les puzzles à facettes sont des emplacements fixes dont les couleurs sont permutées par chaque mouvement (permutation calculée une fois depuis la géométrie : aucune dérive) ; pas de solveur pour eux, la résolution rejoue l'historique à l'envers.
+- **La fenêtre ne touche plus le cube** : le puzzle est monté à 16 cm au-dessus de la table (avant 10 cm : un coin du cube qui tourne descendait jusque dans la fenêtre, depuis que l'écart fenêtre/jeu avait été divisé par deux).
+- **Barre des apps** : l'infobulle ne montre plus que le NOM de l'application (plus la longue description) et sa largeur suit le texte réellement affiché.
+- Non vérifié : rien n'est compilé (Unity ni Windows). Vérifié hors Unity : accolades, et un portage Python de la géométrie des trois puzzles (36, 30 et 132 autocollants ; 8, 8 et 12 mouvements ; 26 autocollants par couche du Megaminx ; chaque mouvement est une vraie permutation ; l'historique inverse remet à zéro).
+- **« Cube noir sous le Rubik »** : cause non trouvée par lecture du code ; voir le message de livraison.
+
 ## v107 : clavier plus petit, jeux debout, Rubik de 2 à 100, suivi qui ne se fige plus
 - **Clavier 40 % plus petit de base** (réglage renommé `keyboardSize`, 0,6 par défaut : l'ancien réglage enregistré est ignoré une fois ; *Taille du clavier* descend maintenant jusqu'à 25 %).
 - **Puissance 4 et Morpion debout** (comme un vrai puissance 4 : plateau vertical face à toi, les jetons tombent le long de la grille). Les autres jeux restent à plat.
