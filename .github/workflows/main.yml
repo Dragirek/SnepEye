@@ -1,6 +1,12 @@
 name: build-windows
 on:
   push:
+    paths:   # seuls ces changements lancent une compilation (modifier unity/, docs/, tests/, firmware/ ou un .md ne lance rien)
+      - 'src/**'
+      - 'CMakeLists.txt'
+      - 'vcpkg.json'
+      - 'calibration/**'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 jobs:
@@ -8,33 +14,69 @@ jobs:
     runs-on: windows-latest
     env:
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg_cache
+      VCPKG_MAX_CONCURRENCY: 4
     steps:
       - uses: actions/checkout@v4
 
       - name: Creer le dossier de cache vcpkg
         run: New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE
 
-      - uses: actions/cache@v4
+      # 1) Paquets compiles (OpenCV) : restaures AVANT la compilation et sauvegardes MEME SI LA COMPILATION ECHOUE
+      #    (avant, un echec en fin de build perdait les 40 minutes de compilation d'OpenCV).
+      - name: Restaurer le cache vcpkg
+        id: cache-vcpkg
+        uses: actions/cache/restore@v4
         with:
           path: ${{ github.workspace }}\vcpkg_cache
-          key: vcpkg-${{ hashFiles('vcpkg.json') }}
+          key: vcpkg-v2-${{ hashFiles('vcpkg.json') }}
+          restore-keys: |
+            vcpkg-v2-
+
+      # 2) Dossier d'installation vcpkg complet : evite de tout recompiler quand l'image GitHub change de compilateur
+      - name: Restaurer le dossier vcpkg_installed
+        id: cache-installed
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}\vcpkg_installed
+          key: vcpkg-installed-v2-${{ hashFiles('vcpkg.json') }}
 
       - name: Configure
         run: >
           cmake -B build -S .
           -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\vcpkg.cmake"
-          -DVCPKG_TARGET_TRIPLET=x64-windows
+          -DVCPKG_TARGET_TRIPLET=x64-windows-release
+          -DVCPKG_HOST_TRIPLET=x64-windows-release
+          -DVCPKG_INSTALLED_DIR="${{ github.workspace }}\vcpkg_installed"
+
+      - name: Sauver le cache vcpkg (meme si la suite echoue)
+        if: always() && steps.cache-vcpkg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}\vcpkg_cache
+          key: vcpkg-v2-${{ hashFiles('vcpkg.json') }}
+
+      - name: Sauver vcpkg_installed
+        if: steps.cache-installed.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}\vcpkg_installed
+          key: vcpkg-installed-v2-${{ hashFiles('vcpkg.json') }}
 
       - name: Build
-        run: cmake --build build --config Release
+        run: cmake --build build --config Release --parallel 4
 
+      # Dossier final : SnepEye\ avec l'application, ses programmes, et le plugin Unity a part
       - name: Package
         run: |
-          New-Item -ItemType Directory -Force dist
-          Copy-Item build\Release\* dist\ -Include *.exe,*.dll
-          Copy-Item calibration dist\calibration -Recurse
+          New-Item -ItemType Directory -Force dist\SnepEye\Unity-plugin | Out-Null
+          Copy-Item build\Release\SnepEye.exe dist\SnepEye\
+          Copy-Item build\Release\SnepEyeTracker.exe dist\SnepEye\
+          Copy-Item build\Release\SnepEyeAudio.exe dist\SnepEye\
+          Get-ChildItem build\Release\*.dll | Where-Object { $_.Name -ne 'SnepEyeScreen.dll' } | Copy-Item -Destination dist\SnepEye\
+          Copy-Item build\Release\SnepEyeScreen.dll dist\SnepEye\Unity-plugin\
+          Copy-Item calibration dist\SnepEye\calibration -Recurse
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ar6dof-probe-win64
-          path: dist
+          name: SnepEye
+          path: dist/SnepEye
