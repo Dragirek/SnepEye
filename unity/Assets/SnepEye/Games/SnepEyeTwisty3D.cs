@@ -12,6 +12,7 @@ namespace SnepEye
     public sealed class SnepEyeTwisty3D : ISnepEyeTwistView
     {
         const float SpinDegPerSec = 7f;
+        const float PickMargin = 0.006f;  // on pardonne un rayon qui rate l'autocollant de quelques millimetres
         const float Shrink = 0.90f;       // l'autocollant occupe 90 % de son emplacement : le reste est le joint noir
         static readonly Color Dark = new Color(0.06f, 0.06f, 0.07f);
         public static readonly Color[] Palette =
@@ -34,7 +35,12 @@ namespace SnepEye
         readonly Transform holder, root, pivot;
         readonly Mesh fixedMesh, moveMesh, bodyMesh;
         readonly Texture2D atlas;
-        readonly GameObject moveGo;
+        readonly GameObject moveGo, bodyGo, bodyFixGo, bodyMoveGo, hoverGo;
+        readonly Mesh bodyFixMesh, bodyMoveMesh, hoverMesh;
+        readonly float topY;
+        Vector3[][] bodyFaces;
+        readonly float[] thr;
+        int hoverKey = -1;
         readonly Vector3[] vb, nb;
         readonly Vector2[] ub;
         readonly int[] ib;
@@ -60,6 +66,7 @@ namespace SnepEye
         public bool Busy { get { return mode == Mode.Layer || mode == Mode.Snap; } }
         public void SetCallbacks(Func<bool> allow, Action<SnepEyePuzzle.Move> onMove) { allowTurn = allow; onUserMove = onMove; }
         public void SetAutoSpin(bool on) { autoSpin = on; }
+        public float TopY { get { return topY; } }
 
         public SnepEyeTwisty3D(SnepEyeTable3D table, SnepEyeTwisty model)
         {
@@ -67,7 +74,10 @@ namespace SnepEye
             table.Grow(-0.15f, 0.15f, -0.15f, 0.15f, 0f);   // pas de plateau : seulement la zone qui sert a placer le jeu
             holder = new GameObject("PuzzleZone").transform;
             holder.SetParent(table.content, false);
-            holder.localPosition = new Vector3(0f, 0.16f, 0f);   // assez haut pour que le puzzle qui tourne ne touche jamais la fenetre
+            holder.localPosition = new Vector3(0f, model.radius + 0.02f, 0f);   // assez haut pour que le puzzle qui tourne ne touche jamais la fenetre
+            topY = model.radius * 2f + 0.02f;
+            thr = new float[model.defs.Length];
+            for (int i = 0; i < thr.Length; i++) thr[i] = float.NaN;
             var zone = holder.gameObject.AddComponent<BoxCollider>();
             zone.size = new Vector3(0.30f, 0.30f, 0.30f);
             var pick = holder.gameObject.AddComponent<SnepEyeRubikPick>();
@@ -79,7 +89,7 @@ namespace SnepEye
             pivot.SetParent(root, false);
 
             atlas = new Texture2D(16, 1, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
-            for (int i = 0; i < 16; i++) atlas.SetPixel(i, 0, i < Palette.Length ? Palette[i] : Dark);
+            for (int i = 0; i < 16; i++) atlas.SetPixel(i, 0, i < Palette.Length ? Palette[i] : (i == 15 ? new Color(0.35f, 0.92f, 1f) : Dark));   // 15 : surlignage de ce qu'on vise
             atlas.Apply(false, false);
             Material mat = table.NewMat(atlas);
 
@@ -94,7 +104,16 @@ namespace SnepEye
             moveGo = MakeMeshObject(pivot, "AutocollantsMobiles", moveMesh, mat);
             moveGo.SetActive(false);
             bodyMesh = BuildBody(bb);
-            MakeMeshObject(root, "Corps", bodyMesh, mat);
+            bodyGo = MakeMeshObject(root, "Corps", bodyMesh, mat);
+            bodyFixMesh = new Mesh { name = "PuzzleCorpsFixe" };
+            bodyMoveMesh = new Mesh { name = "PuzzleCorpsMobile" };
+            bodyFixGo = MakeMeshObject(root, "CorpsFixe", bodyFixMesh, mat);
+            bodyMoveGo = MakeMeshObject(pivot, "CorpsMobile", bodyMoveMesh, mat);
+            bodyFixGo.SetActive(false); bodyMoveGo.SetActive(false);
+            hoverMesh = new Mesh { name = "PuzzleSurvol" };
+            hoverMesh.bounds = bb;
+            hoverGo = MakeMeshObject(root, "Survol", hoverMesh, mat);
+            hoverGo.SetActive(false);
             Sync();
         }
 
@@ -121,6 +140,7 @@ namespace SnepEye
                 minD = Mathf.Min(minD, Mathf.Abs(Vector3.Dot(n, p[0])));
             }
             float sc = 1f - 0.0010f / Mathf.Max(0.01f, minD);
+            bodyFaces = new Vector3[tw.body.Length][];
             var v = new List<Vector3>(); var n2 = new List<Vector3>(); var uv = new List<Vector2>(); var idx = new List<int>();
             Vector2 dk = new Vector2((14 + 0.5f) / 16f, 0.5f);
             for (int f = 0; f < tw.body.Length; f++)
@@ -128,6 +148,8 @@ namespace SnepEye
                 var p = tw.body[f];
                 Vector3 n = Vector3.Cross(p[1] - p[0], p[2] - p[0]).normalized;
                 int b = v.Count;
+                bodyFaces[f] = new Vector3[p.Length];
+                for (int j = 0; j < p.Length; j++) bodyFaces[f][j] = p[j] * sc;
                 for (int j = 0; j < p.Length; j++) { v.Add(p[j] * sc); n2.Add(n); uv.Add(dk); }
                 for (int j = 1; j + 1 < p.Length; j++) { idx.Add(b); idx.Add(b + j); idx.Add(b + j + 1); }
             }
@@ -177,6 +199,7 @@ namespace SnepEye
         {
             layerOn = false;
             moveGo.SetActive(false);
+            bodyFixGo.SetActive(false); bodyMoveGo.SetActive(false); bodyGo.SetActive(true);
             pivot.localRotation = Quaternion.identity;
             Fill(fixedMesh, 0, null);
         }
@@ -190,6 +213,83 @@ namespace SnepEye
             Fill(fixedMesh, 1, d);
             Fill(moveMesh, 2, d);
             moveGo.SetActive(true);
+            // le corps noir est coupe par le plan de la couche : une moitie reste, l'autre tourne avec les autocollants (sinon un « fantome » noir du puzzle entier reste en place)
+            float th = Threshold(id);
+            Cut(bodyFixMesh, d.axis, th, false);
+            Cut(bodyMoveMesh, d.axis, th, true);
+            bodyGo.SetActive(false); bodyFixGo.SetActive(true); bodyMoveGo.SetActive(true);
+        }
+
+        /// <summary>Position (le long de l'axe) du plan qui separe les autocollants de la couche des autres.</summary>
+        float Threshold(int id)
+        {
+            if (!float.IsNaN(thr[id])) return thr[id];
+            var d = tw.defs[id];
+            float lo = float.MaxValue, hi = -float.MaxValue;
+            for (int i = 0; i < tw.Count; i++)
+            {
+                float pr = Vector3.Dot(tw.centre[i], d.axis);
+                if (d.has[i]) lo = Mathf.Min(lo, pr); else hi = Mathf.Max(hi, pr);
+            }
+            thr[id] = (lo + hi) * 0.5f;
+            return thr[id];
+        }
+
+        /// <summary>Remplit le maillage avec la partie du corps (convexe) d'un cote du plan, fermee par la section de coupe.</summary>
+        void Cut(Mesh m, Vector3 axis, float th, bool above)
+        {
+            var faces = new List<Vector3[]>();
+            var onPlane = new List<Vector3>();
+            for (int f = 0; f < bodyFaces.Length; f++)
+            {
+                var p = bodyFaces[f];
+                var res = new List<Vector3>();
+                for (int j = 0; j < p.Length; j++)
+                {
+                    Vector3 a = p[j], b = p[(j + 1) % p.Length];
+                    float sa = Vector3.Dot(a, axis) - th, sb = Vector3.Dot(b, axis) - th;
+                    if (!above) { sa = -sa; sb = -sb; }
+                    if (sa >= 0f) res.Add(a);
+                    if ((sa >= 0f) != (sb >= 0f))
+                    {
+                        Vector3 q = a + (b - a) * (sa / (sa - sb));
+                        res.Add(q); onPlane.Add(q);
+                    }
+                }
+                if (res.Count >= 3) faces.Add(res.ToArray());
+            }
+            // section de coupe : les points sur le plan, sans doublons, tries autour de leur centre
+            var pts = new List<Vector3>();
+            for (int i = 0; i < onPlane.Count; i++)
+            {
+                bool dup = false;
+                for (int j = 0; j < pts.Count && !dup; j++) dup = (pts[j] - onPlane[i]).sqrMagnitude < 1e-10f;
+                if (!dup) pts.Add(onPlane[i]);
+            }
+            if (pts.Count >= 3)
+            {
+                Vector3 c = Vector3.zero;
+                for (int i = 0; i < pts.Count; i++) c += pts[i];
+                c /= pts.Count;
+                Vector3 ax = axis.normalized;
+                Vector3 u = Vector3.Cross(ax, Mathf.Abs(ax.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
+                Vector3 w = Vector3.Cross(ax, u);
+                pts.Sort((a, b) => Mathf.Atan2(Vector3.Dot(a - c, w), Vector3.Dot(a - c, u)).CompareTo(Mathf.Atan2(Vector3.Dot(b - c, w), Vector3.Dot(b - c, u))));
+                faces.Add(pts.ToArray());
+            }
+            var v = new List<Vector3>(); var n = new List<Vector3>(); var uv = new List<Vector2>(); var idx = new List<int>();
+            Vector2 dk = new Vector2((14 + 0.5f) / 16f, 0.5f);
+            for (int f = 0; f < faces.Count; f++)
+            {
+                var p = faces[f];
+                Vector3 nn = Vector3.Cross(p[1] - p[0], p[2] - p[0]).normalized;
+                int b = v.Count;
+                for (int j = 0; j < p.Length; j++) { v.Add(p[j]); n.Add(nn); uv.Add(dk); }
+                for (int j = 1; j + 1 < p.Length; j++) { idx.Add(b); idx.Add(b + j); idx.Add(b + j + 1); }
+            }
+            m.Clear();
+            m.SetVertices(v); m.SetNormals(n); m.SetUVs(0, uv); m.SetTriangles(idx, 0);
+            m.bounds = new Bounds(Vector3.zero, Vector3.one * (tw.radius * 2.4f));
         }
 
         void SetAngle(float deg)
@@ -221,28 +321,76 @@ namespace SnepEye
         }
 
         // ================================================================== main : glisser pour tourner
-        bool RayHit(Vector3 o, Vector3 d, out int stk, out float tBest)
+        /// <summary>Autocollant vise : celui que le rayon traverse, ou a defaut le plus proche a moins de « margin » metres (viser un petit triangle n'est pas facile).</summary>
+        bool RayHit(Vector3 o, Vector3 d, float margin, out int stk, out float tBest)
         {
             stk = -1; tBest = float.MaxValue;
+            float bestOut = float.MaxValue;
             for (int i = 0; i < tw.Count; i++)
             {
                 Vector3 n = tw.normal[i];
                 float den = Vector3.Dot(d, n);
                 if (den > -1e-6f) continue;                       // de dos
                 float t = Vector3.Dot(tw.centre[i] - o, n) / den;
-                if (t <= 0f || t >= tBest) continue;
+                if (t <= 0f) continue;
                 Vector3 P = o + d * t;
                 var p = tw.poly[i];
-                bool pos = false, neg = false;
+                float orient = Vector3.Dot(Vector3.Cross(p[1] - p[0], p[2] - p[1]), n) >= 0f ? 1f : -1f;
+                float minD = float.MaxValue;
                 for (int j = 0; j < p.Length; j++)
                 {
-                    float s = Vector3.Dot(Vector3.Cross(p[(j + 1) % p.Length] - p[j], P - p[j]), n);
-                    if (s > 0f) pos = true; else if (s < 0f) neg = true;
+                    Vector3 e = p[(j + 1) % p.Length] - p[j];
+                    float sd = Vector3.Dot(Vector3.Cross(e, P - p[j]), n) * orient / Mathf.Max(1e-6f, e.magnitude);
+                    if (sd < minD) minD = sd;
                 }
-                if (pos && neg) continue;
-                stk = i; tBest = t;
+                float outside = Mathf.Max(0f, -minD);
+                if (outside > margin) continue;
+                if (outside < bestOut - 1e-5f || (outside < bestOut + 1e-5f && t < tBest))
+                {
+                    bestOut = outside; tBest = t; stk = i;
+                }
             }
             return stk >= 0;
+        }
+
+        public void HoverClear()
+        {
+            if (hoverKey < 0) return;
+            hoverKey = -1;
+            hoverGo.SetActive(false);
+        }
+
+        /// <summary>Un liseré clair autour de l'autocollant vise, dans le joint noir : il ne cache aucune couleur.</summary>
+        public void Hover(Ray r)
+        {
+            if (mode != Mode.None || (allowTurn != null && !allowTurn())) { HoverClear(); return; }
+            Vector3 o = root.InverseTransformPoint(r.origin);
+            Vector3 d = root.InverseTransformVector(r.direction);
+            int stk; float t;
+            if (!RayHit(o, d, PickMargin, out stk, out t)) { HoverClear(); return; }
+            if (stk == hoverKey) return;
+            hoverKey = stk;
+            var p = tw.poly[stk];
+            Vector3 c = tw.centre[stk], n = tw.normal[stk];
+            int k = p.Length;
+            var vs = new Vector3[k * 2]; var ns = new Vector3[k * 2]; var uvs = new Vector2[k * 2];
+            for (int j = 0; j < k; j++)
+            {
+                vs[j] = c + (p[j] - c) * (Shrink + 0.005f) + n * 0.0006f;
+                vs[k + j] = c + (p[j] - c) * 1.0f + n * 0.0006f;
+                ns[j] = n; ns[k + j] = n;
+                uvs[j] = uvs[k + j] = new Vector2(15.5f / 16f, 0.5f);
+            }
+            var idx = new int[k * 6];
+            for (int j = 0; j < k; j++)
+            {
+                int j2 = (j + 1) % k, b = j * 6;
+                idx[b] = j; idx[b + 1] = j2; idx[b + 2] = k + j2; idx[b + 3] = j; idx[b + 4] = k + j2; idx[b + 5] = k + j;
+            }
+            hoverMesh.Clear();
+            hoverMesh.vertices = vs; hoverMesh.normals = ns; hoverMesh.uv = uvs; hoverMesh.triangles = idx;
+            hoverMesh.bounds = new Bounds(Vector3.zero, Vector3.one * (tw.radius * 2.4f));
+            hoverGo.SetActive(true);
         }
 
         void ViewAngles(Ray r, out float yaw, out float pitch)
@@ -254,11 +402,12 @@ namespace SnepEye
 
         public void PointerDown(Ray r)
         {
+            HoverClear();
             if (mode != Mode.None) return;
             Vector3 o = root.InverseTransformPoint(r.origin);
             Vector3 d = root.InverseTransformVector(r.direction);
             int stk; float t;
-            if (RayHit(o, d, out stk, out t) && (allowTurn == null || allowTurn()))
+            if (RayHit(o, d, PickMargin, out stk, out t) && (allowTurn == null || allowTurn()))
             {
                 mode = Mode.Layer;
                 decided = false;
@@ -376,6 +525,9 @@ namespace SnepEye
             if (fixedMesh != null) UnityEngine.Object.Destroy(fixedMesh);
             if (moveMesh != null) UnityEngine.Object.Destroy(moveMesh);
             if (bodyMesh != null) UnityEngine.Object.Destroy(bodyMesh);
+            if (bodyFixMesh != null) UnityEngine.Object.Destroy(bodyFixMesh);
+            if (bodyMoveMesh != null) UnityEngine.Object.Destroy(bodyMoveMesh);
+            if (hoverMesh != null) UnityEngine.Object.Destroy(hoverMesh);
             if (atlas != null) UnityEngine.Object.Destroy(atlas);
         }
     }

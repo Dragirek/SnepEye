@@ -2,6 +2,14 @@
 
 Les versions les plus récentes sont en haut. Le mode d'emploi et la description actuelle des fonctions sont dans `README.md` et `unity/README_UNITY.md`.
 
+## v109 : Rubik sans fantôme noir, surlignage, chrono
+- **Fantôme noir** : le corps noir du puzzle restait en entier pendant qu'une couche tournait. Il est maintenant coupé avec la couche (cube : trois pavés ; Pyraminx, Megaminx, Skewb : coupe par le plan de la couche).
+- **Hauteur** : le puzzle est posé selon sa taille (plus bas qu'en v108 pour les puzzles à facettes) et le cube est un peu plus petit (14 cm). « Résolu ! » se pose au-dessus du puzzle au lieu de le traverser.
+- **Visée** : liseré clair autour de l'autocollant visé (cube et puzzles à facettes, dans le joint noir) ; tolérance de 6 mm sur les puzzles à facettes.
+- **Chrono** : temps restant estimé et temps écoulé pendant la résolution ; la liste des mouvements disparaît de la fenêtre.
+- **Mélange** : durée des tours en cloche (lent au début et à la fin, rapide au milieu) ; la résolution garde sa cadence constante.
+- Non compilé ni testé dans Unity ; la coupe du corps a été vérifiée hors Unity (surfaces fermées sur 200 coupes aléatoires d'un dodécaèdre).
+
 ## v108 : Pyraminx, Megaminx, Skewb ; Rubik sans pavés ; infobulle du dock
 - **Rubik** : le jeu propose *Cube* (2 à 100), *Pyraminx*, *Megaminx* et *Skewb* (nouveaux `SnepEyeTwisty.cs` et `SnepEyeTwisty3D.cs`). Les pavés (domino, tour, plaque…) et le curseur d'épaisseur de tranche sont retirés. Les puzzles à facettes sont des emplacements fixes dont les couleurs sont permutées par chaque mouvement (permutation calculée une fois depuis la géométrie : aucune dérive) ; pas de solveur pour eux, la résolution rejoue l'historique à l'envers.
 - **La fenêtre ne touche plus le cube** : le puzzle est monté à 16 cm au-dessus de la table (avant 10 cm : un coin du cube qui tourne descendait jusque dans la fenêtre, depuis que l'écart fenêtre/jeu avait été divisé par deux).

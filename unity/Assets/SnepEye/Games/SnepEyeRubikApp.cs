@@ -39,7 +39,8 @@ namespace SnepEye
         int shape, size = 3;
         bool spin = true;
 
-        Text statusText, countText, solText, pauseText;
+        Text statusText, countText, pauseText;
+        float solveElapsed, etaTimer;          // chrono de la resolution (hors pause) et rafraichissement du temps restant
 
         public SnepEyeRubikApp(SnepEyeDock d) : base(d, "rubik", "Rubik's Cube", "rubik", "Rubik's Cube, Pyraminx, Megaminx ou Skewb : melange-le, tourne-le ou regarde le solveur le resoudre en 3D, avec pause et compteur de mouvements.", 600f)
         {
@@ -131,7 +132,7 @@ namespace SnepEye
                 if (mode == Mode.Solve) solverMoves++;
             }
             if (v3 != null) v3.Release();
-            v3 = null; statusText = countText = solText = pauseText = null;
+            v3 = null; statusText = countText = pauseText = null;
         }
 
         /// <summary>Arrete tout : le tour en cours est termine d'un coup, la file est videe, le calcul du solveur est annule.</summary>
@@ -166,7 +167,6 @@ namespace SnepEye
 
             Para("Glisse sur une face (un autocollant) pour tourner sa couche. Glisse a cote du puzzle pour le faire pivoter. Le calage se fait au pas de rotation le plus proche.", 62, 17);
             if (IsCube && size >= 30) Para("Tres grand puzzle : chaque tour demande un temps de calcul, le melange est lent.", 44, 17);
-            solText = Para("", 80, 18);
 
             var tb = EnsureTable(new Color(0.08f, 0.10f, 0.16f));
             if (tb != null)
@@ -185,6 +185,16 @@ namespace SnepEye
         }
 
         // ---------------------------------------------------------------- actions
+        /// <summary>Le melange demarre et finit doucement et va vite au milieu (la duree de chaque tour suit une courbe en cloche sur toute la sequence).
+        /// La resolution, elle, garde une cadence constante : on la regarde tranquillement.</summary>
+        float ScrambleDur()
+        {
+            float f = (qi + 0.5f) / Mathf.Max(1, queue.Count);
+            float sn = Mathf.Sin(Mathf.PI * f);
+            float m = 0.16f + 0.84f * sn * sn;     // vitesse relative : 0,16 aux extremites, 1 au milieu
+            return 0.08f / m;
+        }
+
         float Dur() { return Mathf.Clamp(0.9f / Mathf.Max(0.5f, speed), 0.06f, 1.6f); }
 
         bool Busy { get { return solving || mode == Mode.Scramble || mode == Mode.Solve || curOn || qi < queue.Count || (v3 != null && v3.Busy); } }
@@ -243,7 +253,7 @@ namespace SnepEye
                 var undo = pz.UndoAll();
                 if (undo.Count == 0) { note = SnepEyeLoc.T("Pas de solution connue pour cette position : remets le puzzle a zero."); RefreshTexts(); return; }
                 solution = undo;
-                queue = new List<SnepEyePuzzle.Move>(undo); qi = 0; solverMoves = 0;
+                queue = new List<SnepEyePuzzle.Move>(undo); qi = 0; solverMoves = 0; solveElapsed = 0f; etaTimer = 0f;
                 mode = Mode.Solve; paused = false; note = "";
             }
             RefreshTexts();
@@ -258,7 +268,7 @@ namespace SnepEye
             var list = new List<SnepEyePuzzle.Move>(sol.Length);
             for (int i = 0; i < sol.Length; i++) list.Add(Cube.SolverMove(sol[i]));
             solution = list;
-            queue = new List<SnepEyePuzzle.Move>(list); qi = 0; solverMoves = 0;
+            queue = new List<SnepEyePuzzle.Move>(list); qi = 0; solverMoves = 0; solveElapsed = 0f; etaTimer = 0f;
             mode = list.Count > 0 ? Mode.Solve : Mode.Idle;
             paused = false;
             RefreshTexts();
@@ -297,6 +307,12 @@ namespace SnepEye
             float dtu = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
             if (v3 != null) v3.Tick(dtu);   // calage d'une tranche tournee a la main, rotation lente (aussi pendant la pause)
             if (paused || solving) return;
+            if (mode == Mode.Solve)
+            {
+                solveElapsed += dtu;
+                etaTimer += dtu;
+                if (etaTimer >= 0.25f) { etaTimer = 0f; RefreshTexts(); }
+            }
             if (!curOn)
             {
                 if (qi >= queue.Count)
@@ -308,7 +324,7 @@ namespace SnepEye
                 cur = queue[qi];
                 curOn = true;
                 curT = 0f;
-                curDur = mode == Mode.Scramble ? 0.08f : Dur();
+                curDur = mode == Mode.Scramble ? ScrambleDur() : Dur();
                 if (v3 != null) v3.Begin(cur);
             }
             curT += dtu;
@@ -342,11 +358,26 @@ namespace SnepEye
             RefreshTexts();
         }
 
+        /// <summary>Temps restant estime de la resolution : la duree reelle moyenne d'un tour depuis le debut (la duree reglee tant que moins de 3 tours sont faits).</summary>
+        float SolveRemaining()
+        {
+            float done = solverMoves + (curOn && curDur > 0f ? Mathf.Clamp01(curT / curDur) : 0f);
+            float left = Mathf.Max(0f, solution.Count - done);
+            float per = solverMoves >= 3 && solveElapsed > 0f ? solveElapsed / Mathf.Max(1f, done) : Dur();
+            return left * per;
+        }
+
+        static string Clock(float sec)
+        {
+            int s = Mathf.Max(0, Mathf.CeilToInt(sec));
+            return s >= 3600 ? string.Format("{0}:{1:00}:{2:00}", s / 3600, (s / 60) % 60, s % 60) : string.Format("{0}:{1:00}", s / 60, s % 60);
+        }
+
         void ShowDone(string text)
         {
             if (bannerShown) return;
             bannerShown = true;
-            Banner(7, SnepEyeLoc.T(text), new Color(0.4f, 1f, 0.5f), new Vector3(0f, 0.2f, 0.05f), 0.26f);
+            Banner(7, SnepEyeLoc.T(text), new Color(0.4f, 1f, 0.5f), new Vector3(0f, (v3 != null ? v3.TopY : 0.25f) + 0.06f, 0.05f), 0.26f);   // au-dessus du puzzle : le texte ne le traverse plus
             Play(SnepEyeGameSound.Id.Win2, 0.9f);
             ShootConfetti(70);
         }
@@ -362,24 +393,9 @@ namespace SnepEye
             else if (pz.IsSolved()) s = SnepEyeLoc.T(mixed ? "Cube resolu !" : "Cube resolu");
             else s = SnepEyeLoc.T(mixed ? "Cube melange" : "Cube en desordre");
             statusText.text = s;
-            countText.text = !string.IsNullOrEmpty(note) ? note
-                : SnepEyeLoc.F("Mouvements : toi {0}   melange {1}   solveur {2} / {3}", userMoves, scrambleLen, solverMoves, solution.Count);
-            if (solText == null) return;
-            if (solution.Count == 0) { solText.text = ""; return; }
-            var sb = new StringBuilder();
-            int shown = Math.Min(solution.Count, 80);   // une longue solution ne remplit pas toute la fenetre
-            int from = Math.Max(0, Math.Min(solverMoves - 10, solution.Count - shown));
-            if (from > 0) sb.Append("... ");
-            for (int i = from; i < from + shown; i++)
-            {
-                string n = pz.MoveName(solution[i]);
-                if (i < solverMoves) sb.Append("<color=#6f7f90>").Append(n).Append("</color>");
-                else if (i == solverMoves && mode == Mode.Solve) sb.Append("<b><color=#ffd54a>").Append(n).Append("</color></b>");
-                else sb.Append(n);
-                sb.Append(' ');
-            }
-            if (from + shown < solution.Count) sb.Append("...");
-            solText.text = sb.ToString();
+            if (!string.IsNullOrEmpty(note)) countText.text = note;
+            else if (mode == Mode.Solve && !solving) countText.text = SnepEyeLoc.F("Temps restant : {0}   ecoule : {1}", Clock(SolveRemaining()), Clock(solveElapsed));
+            else countText.text = SnepEyeLoc.F("Mouvements : toi {0}   melange {1}   solveur {2} / {3}", userMoves, scrambleLen, solverMoves, solution.Count);
         }
     }
 }

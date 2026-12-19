@@ -33,6 +33,11 @@ namespace SnepEye
         void Cancel();
         void Tick(float dt);
         void Release();
+        /// <summary>Hauteur du haut du puzzle dans le repere du contenu de la table (la banniere se pose au-dessus).</summary>
+        float TopY { get; }
+        /// <summary>Appele a chaque image quand le laser est sur le puzzle : surligne ce qu'on vise.</summary>
+        void Hover(Ray r);
+        void HoverClear();
     }
 
     /// <summary>

@@ -12,7 +12,7 @@ namespace SnepEye
     /// </summary>
     public sealed class SnepEyeRubik3D : ISnepEyeTwistView
     {
-        const float Size = 0.156f;          // le plus grand cote du puzzle, en metres (comme l'ancien cube 3x3x3)
+        const float Size = 0.14f;           // le plus grand cote du puzzle, en metres
         const float SpinDegPerSec = 7f;     // rotation lente quand on n'y touche pas
         static readonly Color Dark = new Color(0.06f, 0.06f, 0.07f);
         public static readonly Color[] FaceCol =
@@ -31,8 +31,11 @@ namespace SnepEye
         readonly Transform holder, root, pivot;
         readonly Mesh fixedMesh, moveMesh;
         readonly Texture2D atlas;
-        readonly GameObject moveGo, slabGo;
-        readonly Transform slabTr;
+        readonly GameObject moveGo, slabGo, bodyGo, loGo, hiGo, hoverGo;
+        readonly Transform slabTr, loTr, hiTr;
+        readonly Mesh hoverMesh;
+        readonly float topY;
+        int hoverKey = -1;
         readonly Vector3[] vb, nb;
         readonly Vector2[] ub;
         readonly int[] ib;
@@ -64,6 +67,9 @@ namespace SnepEye
         public void SetCallbacks(Func<bool> allow, Action<SnepEyePuzzle.Move> onMove) { allowTurn = allow; onUserMove = onMove; }
         public void SetAutoSpin(bool on) { autoSpin = on; }
 
+        /// <summary>Hauteur du haut du puzzle (repere du contenu de la table) : la banniere se pose au-dessus.</summary>
+        public float TopY { get { return topY; } }
+
         /// <summary>Un glissement ou un calage est en cours : le programme ne lance pas de tour a lui.</summary>
         public bool Busy { get { return mode == Mode.Layer || mode == Mode.Snap; } }
 
@@ -77,7 +83,9 @@ namespace SnepEye
             table.Grow(-0.15f, 0.15f, -0.15f, 0.15f, 0f);   // pas de plateau : seulement la zone qui sert a placer le jeu
             holder = new GameObject("RubikZone").transform;
             holder.SetParent(table.content, false);
-            holder.localPosition = new Vector3(0f, 0.16f, 0f);   // le coin le plus bas d'un cube qui tourne est a 0,135 m du centre : il ne doit jamais toucher la fenetre
+            float rad = Size * 0.8661f;                       // le coin le plus eloigne d'un cube qui tourne : il ne doit jamais toucher la fenetre
+            holder.localPosition = new Vector3(0f, rad + 0.02f, 0f);
+            topY = rad + 0.02f + rad;
             var zone = holder.gameObject.AddComponent<BoxCollider>();   // zone de saisie : le puzzle et son entourage
             zone.size = new Vector3(0.30f, 0.30f, 0.30f);
             var pick = holder.gameObject.AddComponent<SnepEyeRubikPick>();
@@ -89,10 +97,11 @@ namespace SnepEye
             pivot.SetParent(root, false);
 
             // palette : une texture de 8 pixels (les 6 couleurs, le noir, le blanc), echantillonnee au pixel pres
-            atlas = new Texture2D(8, 1, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            atlas = new Texture2D(16, 1, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
             for (int i = 0; i < 6; i++) atlas.SetPixel(i, 0, FaceCol[i]);
             atlas.SetPixel(6, 0, Dark);
             atlas.SetPixel(7, 0, Color.white);
+            for (int i = 8; i < 16; i++) atlas.SetPixel(i, 0, i == 8 ? new Color(0.35f, 0.92f, 1f) : Dark);   // 8 : surlignage de ce qu'on vise
             atlas.Apply(false, false);
             Material mat = table.NewMat(atlas);
 
@@ -111,11 +120,19 @@ namespace SnepEye
 
             // corps noir : un pave un peu plus petit que les autocollants (qui flottent a peine au-dessus), et sa tranche mobile
             Vector3 bsz = half * 2f - Vector3.one * Mathf.Min(0.0012f, cell * 0.3f);
-            table.Part(root, "Corps", SnepEyeShapes.UnitBox(), null, Vector3.zero, bsz, Dark);
+            bodyGo = table.Part(root, "Corps", SnepEyeShapes.UnitBox(), null, Vector3.zero, bsz, Dark);
+            loGo = table.Part(root, "CorpsBas", SnepEyeShapes.UnitBox(), null, Vector3.zero, Vector3.one * 0.01f, Dark);
+            hiGo = table.Part(root, "CorpsHaut", SnepEyeShapes.UnitBox(), null, Vector3.zero, Vector3.one * 0.01f, Dark);
+            loTr = loGo.transform; hiTr = hiGo.transform;
+            loGo.SetActive(false); hiGo.SetActive(false);
             slabGo = table.Part(pivot, "CorpsTranche", SnepEyeShapes.UnitBox(), null, Vector3.zero, Vector3.one * 0.01f, Dark);
             slabTr = slabGo.transform;
             slabGo.SetActive(false);
             moveGo.SetActive(false);
+            hoverMesh = new Mesh { name = "RubikSurvol" };
+            hoverMesh.bounds = bb;
+            hoverGo = MakeMeshObject(root, "Survol", hoverMesh, mat);
+            hoverGo.SetActive(false);
             Sync();
         }
 
@@ -155,7 +172,7 @@ namespace SnepEye
                 int b = n * 4;
                 vb[b] = c - eu - ev; vb[b + 1] = c + eu - ev; vb[b + 2] = c + eu + ev; vb[b + 3] = c - eu + ev;
                 nb[b] = nn; nb[b + 1] = nn; nb[b + 2] = nn; nb[b + 3] = nn;
-                Vector2 uv = new Vector2((pz.col[i] + 0.5f) / 8f, 0.5f);
+                Vector2 uv = new Vector2((pz.col[i] + 0.5f) / 16f, 0.5f);
                 ub[b] = uv; ub[b + 1] = uv; ub[b + 2] = uv; ub[b + 3] = uv;
                 int t = n * 6;
                 ib[t] = b; ib[t + 1] = b + 1; ib[t + 2] = b + 2; ib[t + 3] = b; ib[t + 4] = b + 2; ib[t + 5] = b + 3;
@@ -182,6 +199,7 @@ namespace SnepEye
             layerOn = false;
             moveGo.SetActive(false);
             slabGo.SetActive(false);
+            loGo.SetActive(false); hiGo.SetActive(false); bodyGo.SetActive(true);
             pivot.localRotation = Quaternion.identity;
             Fill(fixedMesh, 0, layerMove);
         }
@@ -203,6 +221,25 @@ namespace SnepEye
             slabTr.localPosition = ctr;
             slabTr.localScale = sz;
             slabGo.SetActive(true);
+            // le reste du corps noir est coupe de part et d'autre de la tranche (sinon un « fantome » noir du cube entier reste en place pendant que la tranche tourne)
+            bodyGo.SetActive(false);
+            float bi = Mathf.Min(0.0012f, cell * 0.3f);
+            Vector3 bs = half * 2f - Vector3.one * bi;
+            int ax = m.axis, dd = pz.dim[ax];
+            if (m.lo > 0)
+            {
+                Vector3 s2 = bs; s2[ax] = m.lo * cell - bi * 0.5f;
+                Vector3 c2 = Vector3.zero; c2[ax] = (m.lo * 0.5f - dd * 0.5f) * cell;
+                loTr.localPosition = c2; loTr.localScale = s2; loGo.SetActive(true);
+            }
+            else loGo.SetActive(false);
+            if (m.hi < dd - 1)
+            {
+                Vector3 s2 = bs; s2[ax] = (dd - 1 - m.hi) * cell - bi * 0.5f;
+                Vector3 c2 = Vector3.zero; c2[ax] = ((m.hi + 1 + dd) * 0.5f - dd * 0.5f) * cell;
+                hiTr.localPosition = c2; hiTr.localScale = s2; hiGo.SetActive(true);
+            }
+            else hiGo.SetActive(false);
         }
 
         void SetAngle(float deg)
@@ -261,6 +298,60 @@ namespace SnepEye
             return true;
         }
 
+        public void HoverClear()
+        {
+            if (hoverKey < 0) return;
+            hoverKey = -1;
+            hoverGo.SetActive(false);
+        }
+
+        /// <summary>Un liseré clair autour de l'autocollant vise (dans le joint noir : il ne cache aucune couleur).</summary>
+        public void Hover(Ray r)
+        {
+            if (mode != Mode.None || (allowTurn != null && !allowTurn())) { HoverClear(); return; }
+            Vector3 o = root.InverseTransformPoint(r.origin);
+            Vector3 d = root.InverseTransformVector(r.direction);
+            float t; Vector3 n;
+            if (!RayBox(o, d, out t, out n)) { HoverClear(); return; }
+            Vector3 p = o + d * t;
+            int ax = Axis(n);
+            int u = (ax + 1) % 3, v = (ax + 2) % 3;
+            int iu = Mathf.Clamp(Mathf.FloorToInt((p[u] + half[u]) / cell), 0, pz.dim[u] - 1);
+            int iv = Mathf.Clamp(Mathf.FloorToInt((p[v] + half[v]) / cell), 0, pz.dim[v] - 1);
+            int sg = n[ax] > 0f ? 1 : 0;
+            int key = ((ax * 2 + sg) * 1000 + iu) * 1000 + iv;
+            if (key == hoverKey) return;
+            hoverKey = key;
+            Vector3 c = Vector3.zero;
+            c[u] = (iu + 0.5f) * cell - half[u];
+            c[v] = (iv + 0.5f) * cell - half[v];
+            c[ax] = (sg == 1 ? 1f : -1f) * half[ax] + (sg == 1 ? 0.0004f : -0.0004f);
+            float sIn = cell * 0.45f;
+            float sOut = sIn + Mathf.Clamp(cell * 0.06f, 0.0008f, cell * 0.12f);
+            var vs = new Vector3[8]; var ns = new Vector3[8]; var uvs = new Vector2[8];
+            int[] su = { -1, 1, 1, -1 }, sv = { -1, -1, 1, 1 };
+            Vector3 nn = new Vector3(); nn[ax] = sg == 1 ? 1f : -1f;
+            for (int k = 0; k < 4; k++)
+            {
+                Vector3 eu = Vector3.zero, ev = Vector3.zero;
+                eu[u] = su[k]; ev[v] = sv[k];
+                vs[k] = c + eu * sIn + ev * sIn;
+                vs[4 + k] = c + eu * sOut + ev * sOut;
+                ns[k] = nn; ns[4 + k] = nn;
+                uvs[k] = uvs[4 + k] = new Vector2(8.5f / 16f, 0.5f);
+            }
+            var idx = new int[24];
+            for (int k = 0; k < 4; k++)
+            {
+                int k2 = (k + 1) % 4, b = k * 6;
+                idx[b] = k; idx[b + 1] = k2; idx[b + 2] = 4 + k2; idx[b + 3] = k; idx[b + 4] = 4 + k2; idx[b + 5] = 4 + k;
+            }
+            hoverMesh.Clear();
+            hoverMesh.vertices = vs; hoverMesh.normals = ns; hoverMesh.uv = uvs; hoverMesh.triangles = idx;
+            hoverMesh.bounds = new Bounds(Vector3.zero, half * 2f + Vector3.one * 0.02f);
+            hoverGo.SetActive(true);
+        }
+
         void ViewAngles(Ray r, out float yaw, out float pitch)
         {
             Vector3 d = holder.InverseTransformDirection(r.direction).normalized;
@@ -270,6 +361,7 @@ namespace SnepEye
 
         public void PointerDown(Ray r)
         {
+            HoverClear();
             if (mode != Mode.None) return;
             Vector3 o = root.InverseTransformPoint(r.origin);
             Vector3 d = root.InverseTransformVector(r.direction);
@@ -399,6 +491,7 @@ namespace SnepEye
         {
             if (fixedMesh != null) UnityEngine.Object.Destroy(fixedMesh);
             if (moveMesh != null) UnityEngine.Object.Destroy(moveMesh);
+            if (hoverMesh != null) UnityEngine.Object.Destroy(hoverMesh);
             if (atlas != null) UnityEngine.Object.Destroy(atlas);
         }
 
@@ -415,8 +508,12 @@ namespace SnepEye
         public SnepEyeRubik3D cube;
         public SnepEyeTwisty3D twist;
         public void OnPointerEnter() { }
-        public void OnPointerExit() { }
-        public void OnPointerHover(Vector3 worldPoint) { }
+        public void OnPointerExit() { if (cube != null) cube.HoverClear(); else if (twist != null) twist.HoverClear(); }
+        public void OnPointerHover(Vector3 worldPoint)
+        {
+            if (cube != null) cube.Hover(SnepEyePointer.LastRay);
+            else if (twist != null) twist.Hover(SnepEyePointer.LastRay);
+        }
         public void OnPointerDown(Vector3 worldPoint, int button)
         {
             if (button != 0) return;
