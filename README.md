@@ -1,4 +1,4 @@
-# SnepEye / SnepEye : casque AR open source (Windows 11)
+# SnepEye : casque AR open source (Windows 11)
 
 **Langue / Language :** [Français](docs/fr/index.md) · [English](docs/en/index.md)
 

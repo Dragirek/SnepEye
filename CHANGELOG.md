@@ -2,6 +2,11 @@
 
 Les versions les plus récentes sont en haut. Le mode d'emploi et la description actuelle des fonctions sont dans `README.md` et `unity/README_UNITY.md`.
 
+## v105 : ménage
+- `README.md` : titre corrigé (« SnepEye / SnepEye » après le renommage).
+- **Workflow** : la compilation ne démarre que si `src/`, `CMakeLists.txt`, `vcpkg.json`, `calibration/` ou le workflow changent (le README l'annonçait déjà mais le workflow ne le faisait pas : chaque envoi de fichiers Unity ou de docs lançait 40 à 55 minutes de compilation pour rien).
+- Ajout d'un `.gitignore` (dossiers de build, caches vcpkg, fichiers générés par Unity).
+
 ## v104 : tout s'appelle SnepEye, défilement corrigé, build plus rapide
 - **Renommage complet en SnepEye** (plus aucun `ar6dof` / `AR6DoF` dans le dépôt, sauf deux valeurs internes gardées pour relire les anciens fichiers de calibration, l'ancien nom Bluetooth de la télécommande et le petit code qui renomme les anciens fichiers) :
 
