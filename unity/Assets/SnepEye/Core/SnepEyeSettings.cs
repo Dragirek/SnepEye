@@ -97,7 +97,7 @@ namespace SnepEye
         public bool clockSeconds = false;
         public int dateFormat = 5;         // voir SnepEyeClockFmt.DateFormats (5 = « 5 novembre »)
 
-        public float keyboardScale = 1f;
+        public float keyboardSize = 0.6f;    // 40 % plus petit que l'ancien clavier (1 = ancienne taille ; ancien reglage « keyboardScale » ignore)
 
         // Sons d'interface (clic, ouvrir, fermer, deplacer...) : fabriques par le code, joues sur la sortie par defaut de Windows
         public bool uiSound = true;

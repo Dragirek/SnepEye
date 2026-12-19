@@ -27,6 +27,8 @@ namespace SnepEye
 
         int Me { get { return pcFirst ? 2 : 1; } }      // le premier joueur a les jetons rouges
 
+        protected override bool UprightBoard { get { return true; } }       // comme un vrai puissance 4 : debout, les jetons tombent dans les colonnes
+
         protected override void GameRebuildStart() { view = null; statusText = null; scoreText = null; }
 
         protected override void GameClosed() { Cancel(); }

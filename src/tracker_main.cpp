@@ -1694,8 +1694,8 @@ int main(int argc, char** argv) {
       poseR = po.R;
       poseValid = true;
       if (tracking && vo) ar6trk::Update(vo->state == StereoVO::kOk ? 1 : vo->state == StereoVO::kLost ? 2 : 0, poseP, poseR, vo->nPoints(), vo->nInliers, floorValid, floorZ, voMs);
-      // Sol : plus bas plan horizontal dense parmi les points 3D suivis (estimé toutes les 0,5 s)
-      if (tracking && vo && vo->state == StereoVO::kOk && !floorLocked && (tRead - lastFloorT) > 0.5) {
+      // Sol : plus bas plan horizontal dense parmi les points 3D suivis (estimé toutes les 0,5 s, toutes les 0,2 s tant qu'il n'est pas trouvé)
+      if (tracking && vo && vo->state == StereoVO::kOk && !floorLocked && (tRead - lastFloorT) > (floorValid ? 0.5 : 0.2)) {
         lastFloorT = tRead;
         std::vector<double> zs;
         const auto& pts = vo->Points3D();

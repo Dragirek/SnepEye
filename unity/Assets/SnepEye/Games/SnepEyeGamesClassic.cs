@@ -224,6 +224,8 @@ namespace SnepEye
 
         public SnepEyeTicTacToeApp(SnepEyeDock d) : base(d, "tictactoe", "Morpion", "tictactoe", "Morpion contre le PC : trois niveaux, du facile a l'imbattable.", 540f) { }
 
+        protected override bool UprightBoard { get { return true; } }       // le morpion se joue debout, face a toi
+
         protected override void GameRebuildStart() { view = null; status = null; score = null; }
 
         protected override void GameClosed() { pcAt = -1f; }

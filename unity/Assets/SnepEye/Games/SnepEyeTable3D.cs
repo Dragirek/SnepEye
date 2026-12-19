@@ -30,7 +30,26 @@ namespace SnepEye
         readonly Color slabCol;
         float minX, maxX, minZ, maxZ;
         bool hasBounds, showSlab;
+        bool upright;
         SnepEyeFestive fest;
+
+        /// <summary>Vrai : le jeu est DEBOUT face a toi (morpion, puissance 4), comme un vrai plateau vertical. Faux : pose a plat, incline vers toi.</summary>
+        public bool Upright { get { return upright; } }
+
+        /// <summary>Debout ou a plat. Le contenu garde son repere (x = colonnes, z = lignes vers le haut, y = hors du plateau) : en position debout il est simplement couche de 90 degres,
+        /// si bien que « z » devient la hauteur et « y » pointe vers le joueur.</summary>
+        public void SetUpright(bool u)
+        {
+            upright = u;
+            content.localRotation = u ? Quaternion.Euler(-90f, 0f, 0f) : Quaternion.identity;
+        }
+
+        /// <summary>Ou poser un gros texte (Gagne / Perdu) : au-dessus du jeu, dans le repere du contenu.</summary>
+        public Vector3 BannerLocal()
+        {
+            if (upright) return new Vector3((minX + maxX) * 0.5f, 0.06f, maxZ + 0.1f);
+            return new Vector3(0f, 0.22f, 0.05f);
+        }
 
         /// <summary>Pieces d'or et confettis (cree au premier gain seulement).</summary>
         public SnepEyeFestive Festive { get { if (fest == null) fest = new SnepEyeFestive(this); return fest; } }
@@ -159,10 +178,10 @@ namespace SnepEye
             away.y = 0f;
             if (away.sqrMagnitude < 1e-4f) away = Vector3.forward;
             away.Normalize();
-            Quaternion rot = Quaternion.LookRotation(away, Vector3.up) * Quaternion.Euler(-22f, 0f, 0f);
+            Quaternion rot = Quaternion.LookRotation(away, Vector3.up) * (upright ? Quaternion.identity : Quaternion.Euler(-22f, 0f, 0f));
             float s = refScale > 1e-6f ? Mathf.Clamp(win.lossyScale.x / refScale, 0.02f, 4f) : 1f;
-            Vector3 anchor = win.position + Vector3.up * (0.04f * s);
-            Vector3 nearMid = new Vector3((minX + maxX) * 0.5f, 0f, minZ) * s;
+            Vector3 anchor = win.position + Vector3.up * (0.02f * s);       // ecart fenetre / jeu : 2 cm (avant 4 cm)
+            Vector3 nearMid = (upright ? new Vector3((minX + maxX) * 0.5f, minZ, 0f) : new Vector3((minX + maxX) * 0.5f, 0f, minZ)) * s;
             root.transform.SetPositionAndRotation(anchor - rot * nearMid, rot);
             root.transform.localScale = Vector3.one * s;
         }
@@ -174,10 +193,10 @@ namespace SnepEye
         public float MeasureRise()
         {
             if (!hasBounds) return 0f;
-            Quaternion rot = Quaternion.Euler(-22f, 0f, 0f);                       // la meme inclinaison que AttachAbove (le lacet ne change pas la hauteur)
-            Vector3 nearMid = new Vector3((minX + maxX) * 0.5f, 0f, minZ);
+            Quaternion rot = upright ? Quaternion.identity : Quaternion.Euler(-22f, 0f, 0f);   // la meme inclinaison que AttachAbove (le lacet ne change pas la hauteur)
+            Vector3 nearMid = upright ? new Vector3((minX + maxX) * 0.5f, minZ, 0f) : new Vector3((minX + maxX) * 0.5f, 0f, minZ);
             Transform rt = root.transform;
-            float top = 0.04f;
+            float top = 0.02f;
             var rs = root.GetComponentsInChildren<Renderer>();
             for (int i = 0; i < rs.Length; i++)
             {
@@ -188,10 +207,10 @@ namespace SnepEye
                 {
                     Vector3 w = new Vector3((k & 1) == 0 ? b.min.x : b.max.x, (k & 2) == 0 ? b.min.y : b.max.y, (k & 4) == 0 ? b.min.z : b.max.z);
                     Vector3 q = rt.InverseTransformPoint(w) - nearMid;
-                    top = Mathf.Max(top, (rot * q).y + 0.04f);
+                    top = Mathf.Max(top, (rot * q).y + 0.02f);
                 }
             }
-            return Mathf.Clamp(top, 0.04f, 1.2f);
+            return Mathf.Clamp(top, 0.02f, 1.2f);
         }
 
         // ---------------------------------------------------------------- socle
@@ -225,7 +244,7 @@ namespace SnepEye
         public SnepEyeBoard3D AddBoard(int rows, int cols, float cell, float cx, float cz, Action<int> click)
         {
             var b = new SnepEyeBoard3D(this, rows, cols, cell, cx, cz, click);
-            Grow(cx - cols * cell * 0.5f, cx + cols * cell * 0.5f, cz - rows * cell * 0.5f, cz + rows * cell * 0.5f, 0.03f);
+            Grow(cx - cols * cell * 0.5f, cx + cols * cell * 0.5f, cz - rows * cell * 0.5f, cz + rows * cell * 0.5f, 0.015f);
             return b;
         }
 

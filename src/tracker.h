@@ -94,6 +94,7 @@ class StereoVO {
     // refuse un tableau vide dans le KLT (assertion = arrêt du programme).
     // On cherche de nouveaux points et on réessaie à l'image suivante.
     if (p2_.empty() || p2_.size() != p3_.size() || (mono_ && mi_.size() != p2_.size())) {
+      Coast(dRcam, dt);
       p2_.clear();
       p3_.clear();
       mi_.clear();
@@ -142,7 +143,8 @@ class StereoVO {
     p3_.swap(q3);
     if (mono_) mi_.swap(qm);
 
-    if (p2_.size() < 12) {  // trop peu de points : on repart de zéro (pose conservée)
+    if (p2_.size() < 12) {  // trop peu de points : on repart de zéro (la pose continue sur l'IMU, voir Coast)
+      Coast(dRcam, dt);
       state = kLost;
       prev_ = left.clone();
       p2_.clear();
@@ -173,6 +175,7 @@ class StereoVO {
       ok = cv::solvePnPRansac(p3_, p2_, Km, cv::noArray(), rvec, tvec, true, 120, 2.0f, 0.995, inl, cv::SOLVEPNP_ITERATIVE);
     }
     if (!ok || inl.size() < 12) {
+      Coast(dRcam, dt);
       state = kLost;
       prev_ = left.clone();
       return;
@@ -212,6 +215,16 @@ class StereoVO {
   }
 
  private:
+  // Suivi perdu : la pose NE DOIT PAS rester figee. Avant, R et t gardaient leur derniere valeur « bonne » alors que la pose publiee ajoute le gyro depuis l'image courante :
+  // la rotation retombait sur une orientation perimee (le monde semblait tourner / glisser avec la tete) et la position restait clouee (les menus semblaient te suivre).
+  // On continue donc avec l'a priori : rotation de l'IMU (dRcam) et position qui glisse sur la vitesse, qui s'eteint vite (~0,3 s) pour ne pas partir a la derive.
+  void Coast(const cv::Matx33d* dRcam, double dt) {
+    if (dRcam) R = R * (*dRcam);
+    const double d = std::min(0.1, std::max(0.0, dt));
+    t = t + v * d;
+    v = v * std::exp(-dt / 0.3);
+  }
+
   // Stéréo rectifiée : le point de gauche (u,v) est retrouvé à droite par KLT,
   // contrôlé (même ligne, aller-retour cohérent, disparité positive).
   void StereoTriangulate(const cv::Mat& left, const cv::Mat& right, const std::vector<cv::Point2f>& pts,

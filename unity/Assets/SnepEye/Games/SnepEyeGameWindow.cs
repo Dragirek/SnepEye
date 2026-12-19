@@ -158,12 +158,16 @@ namespace SnepEye
                 try
                 {
                     table = new SnepEyeTable3D(slab);
+                    table.SetUpright(UprightBoard);
                     refScale = canvas != null ? canvas.transform.lossyScale.x : 1f;
                 }
                 catch (Exception e) { Fail3D(e); }
             }
             return table;
         }
+
+        /// <summary>Vrai pour les jeux de plateau qui se jouent debout (morpion, puissance 4) ; faux pour ceux poses a plat.</summary>
+        protected virtual bool UprightBoard { get { return false; } }
 
         protected void Fail3D(Exception e)
         {
@@ -370,7 +374,8 @@ namespace SnepEye
             {
                 Vector4 b;
                 table.TryGetSlab(out b);
-                table.Festive.Confetti(count, new Vector3(b.x + 0.03f, 0.02f, 0f), new Vector3(b.y - 0.03f, 0.02f, 0f), Time.unscaledTime, FloorDrop);
+                float cz = table.Upright ? b.w : 0f;                  // debout : depuis le haut du plateau
+                table.Festive.Confetti(count, new Vector3(b.x + 0.03f, 0.02f, cz), new Vector3(b.y - 0.03f, 0.02f, cz), Time.unscaledTime, FloorDrop);
             }
             catch (Exception e) { Debug.LogWarning("SnepEye : confettis impossibles : " + e.Message); }
         }
@@ -383,7 +388,7 @@ namespace SnepEye
             lastKind = kind;
             string txt = kind == 1 ? "Gagne !" : (kind == 2 ? "Perdu" : "Egalite");
             Color c = kind == 1 ? new Color(0.4f, 1f, 0.5f) : (kind == 2 ? new Color(1f, 0.4f, 0.38f) : new Color(1f, 0.9f, 0.4f));
-            Banner(kind, SnepEyeLoc.T(txt), c, new Vector3(0f, 0.22f, 0.05f), 0.26f);
+            Banner(kind, SnepEyeLoc.T(txt), c, table != null ? table.BannerLocal() : new Vector3(0f, 0.22f, 0.05f), 0.26f);
             if (!fresh) return;
             if (kind == 1) { Play(SnepEyeGameSound.Id.Win2, 0.9f); ShootConfetti(90); }
             else if (kind == 2) Play(SnepEyeGameSound.Id.Lose, 0.8f);

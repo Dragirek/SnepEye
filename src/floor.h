@@ -41,9 +41,9 @@ class FloorFilter {
   void Add(const FloorEstimate& e) {
     if (!e.ok) return;
     h_.push_back(e.z);
-    if (h_.size() > 25) h_.erase(h_.begin());
+    if (h_.size() > 12) h_.erase(h_.begin());
   }
-  bool Valid() const { return h_.size() >= 5; }
+  bool Valid() const { return h_.size() >= 2; }   // avant : 5 estimations (2,5 s) ; le sol est deja lisse cote Unity
   double Z() const {
     std::vector<double> t = h_;
     std::sort(t.begin(), t.end());
@@ -75,8 +75,8 @@ class FloorMap {
       if (b >= 0) { h_[(size_t)b] += 1.0; total_ += 1.0; }
     }
     FloorEstimate r;
-    if (total_ < 30.0) return r;
-    const double need = std::max(25.0, 0.06 * total_);
+    if (total_ < 15.0) return r;
+    const double need = std::max(12.0, 0.05 * total_);
     const int n = (int)h_.size();
     for (int i = 0; i + 2 < n; i++) {
       double m = h_[(size_t)i] + h_[(size_t)i + 1] + h_[(size_t)i + 2];  // fenetre de 12 cm

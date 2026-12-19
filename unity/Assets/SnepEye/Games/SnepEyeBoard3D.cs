@@ -141,16 +141,18 @@ namespace SnepEye
         {
             float rest = tr.localPosition.y, start = Time.unscaledTime;
             float T = Mathf.Sqrt(2f * h / 6f), bounce = 0.14f;      // chute a 6 m/s2 : posee en une fraction de seconde, puis un petit rebond
-            tr.localPosition = new Vector3(0f, rest + h, 0f);
+            bool up = table.Upright;                                // plateau debout : la piece tombe le long du plateau (axe z du contenu = vers le haut), pas hors de lui
+            Func<float, Vector3> at = o => up ? new Vector3(0f, rest, o) : new Vector3(0f, rest + o, 0f);
+            tr.localPosition = at(h);
             table.AddShot(now =>
             {
                 if (tr == null) return true;
                 float t = now - start;
-                if (t < T) { float u = t / T; tr.localPosition = new Vector3(0f, rest + h * (1f - u * u), 0f); return false; }
+                if (t < T) { float u = t / T; tr.localPosition = at(h * (1f - u * u)); return false; }
                 float tb = t - T, D = 0.22f;
-                if (tb >= D) { tr.localPosition = new Vector3(0f, rest, 0f); return true; }
+                if (tb >= D) { tr.localPosition = at(0f); return true; }
                 float k = tb / D;
-                tr.localPosition = new Vector3(0f, rest + h * bounce * 4f * k * (1f - k), 0f);
+                tr.localPosition = at(h * bounce * 4f * k * (1f - k));
                 return false;
             });
         }

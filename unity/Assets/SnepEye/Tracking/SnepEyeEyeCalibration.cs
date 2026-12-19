@@ -7,8 +7,8 @@ using UnityEngine.UI;
 namespace SnepEye
 {
     /// <summary>
-    /// Étalonnage de l'eye tracking : une cible apparaît successivement à 9 endroits devant toi (collée à la tête, à 1 m) ; tu la regardes
-    /// SANS bouger la tête. Pour chaque point, SnepEyeTracker mesure la pupille de chaque oeil, puis calcule la correspondance
+    /// Étalonnage de l'eye tracking : une cible apparaît successivement à 9 endroits devant toi (collée à la tête, à 1 m) ; tu la regardes des yeux.
+    /// Tu peux bouger la tête (la cible est collée au casque, donc ne bouge pas par rapport aux caméras) ; seul le casque doit rester en place sur le visage. Pour chaque point, SnepEyeTracker mesure la pupille de chaque oeil, puis calcule la correspondance
     /// position de la pupille -> angle du regard. A la fin, un point vert suit ton regard pendant quelques secondes pour vérifier.
     /// </summary>
     public class SnepEyeEyeCalibration : MonoBehaviour
@@ -198,8 +198,8 @@ namespace SnepEye
 
             // 2) consignes puis les points
             tracker.BeginCalibration();
-            title.text = SnepEyeLoc.T("Regarde chaque cible sans bouger la tete");
-            sub.text = SnepEyeLoc.T("Garde la tete droite et immobile. Suis le point des yeux.");
+            title.text = SnepEyeLoc.T("Regarde chaque cible des yeux");
+            sub.text = SnepEyeLoc.T("Tu peux bouger la tete (la cible te suit), mais le casque ne doit pas bouger sur ton visage.");
             t0 = Time.unscaledTime;
             while (!stopRequested && Time.unscaledTime - t0 < 3.5f) yield return null;
 

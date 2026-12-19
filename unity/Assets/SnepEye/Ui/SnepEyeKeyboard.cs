@@ -131,7 +131,7 @@ namespace SnepEye
             kbFade = Mathf.MoveTowards(kbFade, kbFadeTarget, Time.unscaledDeltaTime / 0.25f);
             if (keysRoot == null) return;
             float e = kbFade * kbFade * (3f - 2f * kbFade);
-            keysRoot.localScale = Vector3.one * Mathf.Clamp(SnepEyeSettings.Current.keyboardScale, 0.4f, 3f) * Mathf.Lerp(0.8f, 1f, e);   // se retracte en s'effacant
+            keysRoot.localScale = Vector3.one * Mathf.Clamp(SnepEyeSettings.Current.keyboardSize, 0.25f, 3f) * Mathf.Lerp(0.8f, 1f, e);   // se retracte en s'effacant
             if (keysRoot.gameObject.activeSelf != Shown) keysRoot.gameObject.SetActive(Shown);
         }
 
@@ -213,7 +213,7 @@ namespace SnepEye
             keysRoot = new GameObject("Keys").transform;
             keysRoot.SetParent(transform, false);
             keysRoot.localRotation = Quaternion.Euler(tiltDegrees, 0f, 0f);   // penché vers le haut, face à toi
-            keysRoot.localScale = Vector3.one * Mathf.Clamp(SnepEyeSettings.Current.keyboardScale, 0.4f, 3f);
+            keysRoot.localScale = Vector3.one * Mathf.Clamp(SnepEyeSettings.Current.keyboardSize, 0.25f, 3f);
 
             var rows = Layout();
             builtNumpad = SnepEyeSettings.Current.kbNumpad;
@@ -271,8 +271,8 @@ namespace SnepEye
             chrome.resizeEnd = EndDrag;
             chrome.onResetSize = () =>                                     // bouton « taille d'origine » (avant, absent du clavier à cause du redimensionnement personnalisé)
             {
-                SnepEyeSettings.Current.keyboardScale = 1f;
-                SnepEyeSettings.SaveFields(new[] { "keyboardScale" });
+                SnepEyeSettings.Current.keyboardSize = 0.6f;
+                SnepEyeSettings.SaveFields(new[] { "keyboardSize" });
                 SnepEyeSettings.Notify();
             };
         }
@@ -288,7 +288,7 @@ namespace SnepEye
         {
             if (keysRoot == null) return;
             if (SnepEyeSettings.Current.kbNumpad != builtNumpad || Azerty != builtAzerty) { Build(); return; }   // pavé numérique ajouté ou retiré, ou disposition changée
-            keysRoot.localScale = Vector3.one * Mathf.Clamp(SnepEyeSettings.Current.keyboardScale, 0.4f, 3f);
+            keysRoot.localScale = Vector3.one * Mathf.Clamp(SnepEyeSettings.Current.keyboardSize, 0.25f, 3f);
             int corner = SnepEyeSettings.StyleFor(SnepEyeElem.Keyboard).corner;
             foreach (var k in keys)
             {
@@ -337,9 +337,9 @@ namespace SnepEye
                 float t;
                 if (!plane.Raycast(ray, out t)) return;
                 float radius = (ray.GetPoint(t) - keysRoot.position).magnitude;
-                float sc = Mathf.Clamp(startScale * radius / startRadius, 0.5f, 2.5f);
+                float sc = Mathf.Clamp(startScale * radius / startRadius, 0.25f, 2.5f);
                 keysRoot.localScale = Vector3.one * sc;
-                SnepEyeSettings.Current.keyboardScale = sc;
+                SnepEyeSettings.Current.keyboardSize = sc;
             }
         }
 
@@ -584,8 +584,8 @@ namespace SnepEye
                 case Kind.SizeDown:
                 case Kind.SizeUp:
                     // taille du clavier (aussi réglable dans Interface > Dock et par la poignée du coin) : un cran de 10 %
-                    SnepEyeSettings.Current.keyboardScale = Mathf.Clamp(SnepEyeSettings.Current.keyboardScale + (d.kind == Kind.SizeUp ? 0.1f : -0.1f), 0.5f, 2.5f);
-                    SnepEyeSettings.SaveFields(new[] { "keyboardScale" });
+                    SnepEyeSettings.Current.keyboardSize = Mathf.Clamp(SnepEyeSettings.Current.keyboardSize + (d.kind == Kind.SizeUp ? 0.05f : -0.05f), 0.25f, 2.5f);
+                    SnepEyeSettings.SaveFields(new[] { "keyboardSize" });
                     SnepEyeSettings.Notify();
                     return;
                 case Kind.SetAzerty: SetLayout(true); return;

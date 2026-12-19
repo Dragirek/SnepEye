@@ -2,6 +2,17 @@
 
 Les versions les plus récentes sont en haut. Le mode d'emploi et la description actuelle des fonctions sont dans `README.md` et `unity/README_UNITY.md`.
 
+## v107 : clavier plus petit, jeux debout, Rubik de 2 à 100, suivi qui ne se fige plus
+- **Clavier 40 % plus petit de base** (réglage renommé `keyboardSize`, 0,6 par défaut : l'ancien réglage enregistré est ignoré une fois ; *Taille du clavier* descend maintenant jusqu'à 25 %).
+- **Puissance 4 et Morpion debout** (comme un vrai puissance 4 : plateau vertical face à toi, les jetons tombent le long de la grille). Les autres jeux restent à plat.
+- **Écart fenêtre ↔ jeu divisé par deux** (2 cm au lieu de 4).
+- **Suivi : la pose ne se fige plus quand le suivi visuel est perdu** (`src/tracker.h`, `Coast`). Avant, à la perte (peu de points, mouvement rapide, image uniforme), la rotation et la position de la vision restaient sur la dernière valeur « bonne » alors que le gyro continuait de s'ajouter depuis l'image courante : la rotation retombait sur une orientation périmée et la position restait clouée, donc en te déplaçant les menus semblaient te suivre et le monde glissait. Maintenant la rotation continue sur l'IMU et la position glisse sur la dernière vitesse, qui s'éteint en ~0,3 s. **Non vérifié** (rien n'est compilé ni essayé avec le casque) : si le suivi reste étrange, les lignes `[suivi] diagnostic` de la console de `SnepEyeTracker.exe` disent pourquoi il est perdu.
+- **Sol « estimé → détecté » plus rapide** : estimation toutes les 0,2 s tant que le sol n'est pas trouvé (0,5 s ensuite), seuils d'accumulation abaissés, validité après 2 estimations au lieu de 5 (≈ 0,4 s au lieu de 2,5 s une fois le sol vu), médiane sur 12 mesures au lieu de 25. Le sol doit quand même être vu par la caméra (baisse la tête une fois).
+- **Étalonnage des yeux** : les consignes ne demandent plus de garder la tête immobile (la cible est collée au casque : seule compte la position du casque sur le visage).
+- **Unity : aperçu yeux / bouche à l'endroit** (l'image partagée a ses lignes de haut en bas, Unity les lit de bas en haut : il manquait un retournement vertical).
+- **Rubik** : puzzle générique de 2x2x2 à 100x100x100 et en pavé, rotation lente activée de base (désactivable), épaisseur de tranche réglable, solveur de Kociemba pour le 3x3x3 et retour arrière pour les autres tailles (nouveau `SnepEyePuzzle.cs`, `SnepEyeRubik3D.cs` et `SnepEyeRubikApp.cs` réécrits). Pas de puzzles non cuboïdes.
+- Non vérifié : rien n'est compilé (Unity ni Windows). Vérifié hors Unity : l'équilibre des accolades, `tests/floor_test.cpp` (sol), et un portage Python de la logique du puzzle (mouvements, retour arrière, pont vers le solveur, tranches du milieu).
+
 ## v106 : rangement, noms plus clairs
 - **Unity : `Assets/SnepEye` rangé par sujet** (Core, Tracking, Devices, Ui, Screens, Apps, Weather, Games, Shaders ; `Editor/` et `Resources/` inchangés). Aucun script n'a changé de contenu à cause de ça : Unity compile tous les dossiers pareil.
 - **« probe » / « sonde » → « tracker »** : `SnepEyeProbePaths` devient `SnepEyeTrackerPaths`, les messages de la console Unity commencent par `[tracker]` (avant `[probe]`), « la sonde » devient `SnepEyeTracker` dans les textes, `EnsureProbe/StartProbe…` deviennent `EnsureTracker/StartTracker…`. Champs du composant Launcher : `restartRunningTracker`, `hideTrackerWindows`. « Sonde IMU » (le capteur) reste inchangé.

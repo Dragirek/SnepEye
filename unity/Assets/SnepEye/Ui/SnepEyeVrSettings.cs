@@ -628,7 +628,7 @@ namespace SnepEye
         static readonly string[] KbFields = { "kbAzerty", "kbNumpad", "kbAnim", "kbAnimDir", "kbAnimPalette", "kbAnimSpeed", "kbAnimStrength" };
         static readonly string[] HeadFields = { "moveScale", "eyeHeightCm", "eyeHeightSeatedCm", "menusFollow", "openDistance" };
         static readonly string[] RemoteFields = { "remoteMinCutoff", "remoteBeta", "remotePredictMs", "rayOrigin", "rayShow", "gazeAim", "gazeDwell" };
-        static readonly string[] DockFields = { "dockAtFeet", "dockDistance", "dockRevealStart", "dockRevealFull", "uiScale", "dockScale", "dockTilt", "dockSeatedDrop", "keyboardScale", "dockShowClock", "dockClockStyle", "dockFaceStyle", "dockShowDate", "dockShowBattery", "dockBatteryStyle", "clock24h", "clockSeconds", "dateFormat" };
+        static readonly string[] DockFields = { "dockAtFeet", "dockDistance", "dockRevealStart", "dockRevealFull", "uiScale", "dockScale", "dockTilt", "dockSeatedDrop", "keyboardSize", "dockShowClock", "dockClockStyle", "dockFaceStyle", "dockShowDate", "dockShowBattery", "dockBatteryStyle", "clock24h", "clockSeconds", "dateFormat" };
         static readonly string[] LangFields = { "language" };
         static readonly string[] PerfFields = { "perfFps", "perfAa", "perfRenderScale" };
         static readonly string[] SoundFields = { "uiSound", "uiSoundVolume", "uiSoundTheme", "uiSoundClick", "uiSoundWindow", "uiSoundMove", "uiSoundSlider" };
@@ -1440,7 +1440,7 @@ namespace SnepEye
             Btn(page, 164f, y, 320f, "Effacer l'etalonnage", () => et.ClearCalibration(), 22);
             y = Next(ref c, 48f, 12f);
             Btn(page, 0f, y, 440f, "Recentrer (regarde droit devant)", () => et.Recenter(), 22);
-            Para(page, ref c, "Pendant l'etalonnage, garde la tete immobile et suis la cible\ndes yeux. Les donnees du regard sont lues par Unity dans\nSnepEyeEyeTracking.Instance.Gaze (pour tes animations).", 100f);
+            Para(page, ref c, "Pendant l'etalonnage, suis la cible des yeux\n(tu peux bouger la tete, pas le casque). Les donnees du regard sont lues par Unity dans\nSnepEyeEyeTracking.Instance.Gaze (pour tes animations).", 100f);
             CloseCard(page, top, ref c);
             Finish(PgEyes, c);
         }
@@ -1462,6 +1462,9 @@ namespace SnepEye
             var raw = rawRt.gameObject.AddComponent<RawImage>();
             raw.raycastTarget = false;
             raw.enabled = false;
+            // l'image partagee par SnepEyeTracker a ses lignes de HAUT en BAS (comme dans l'exe) ; une Texture2D de Unity commence par le BAS : sans ce retournement
+            // l'apercu des yeux / de la bouche apparaissait a l'envers dans Unity alors qu'il est a l'endroit dans l'exe
+            raw.uvRect = new Rect(0f, 1f, 1f, -1f);
             Text msg = SnepEyeVrUi.Label(bg, "", Vector2.zero, new Vector2(460f, 60f), 20);
             msg.horizontalOverflow = HorizontalWrapMode.Wrap;
             if (eyes) { eyePvImg = raw; eyePvMsg = msg; } else { mouthPvImg = raw; mouthPvMsg = msg; }
@@ -2950,7 +2953,7 @@ namespace SnepEye
             StepRow(page, ref c, "Taille de l'interface (%, 100 = fenetres d'environ 30 cm)", 40f, 300f, 1f, 5f, 10f, () => Mathf.Round(SnepEyeSettings.Current.uiScale * 100f), v => { SnepEyeSettings.Current.uiScale = v / 100f; Touch(); }, "0");
             StepRow(page, ref c, "Taille du dock (%)", 50f, 200f, 1f, 5f, 10f, () => Mathf.Round(SnepEyeSettings.Current.dockScale * 100f), v => { SnepEyeSettings.Current.dockScale = v / 100f; Touch(); }, "0");
             StepRow(page, ref c, "Inclinaison supplementaire (deg)", -30f, 30f, 1f, 5f, 10f, () => Mathf.Round(SnepEyeSettings.Current.dockTilt), v => { SnepEyeSettings.Current.dockTilt = v; Touch(); }, "0");
-            StepRow(page, ref c, "Taille du clavier (%)", 50f, 250f, 1f, 5f, 10f, () => Mathf.Round(SnepEyeSettings.Current.keyboardScale * 100f), v => { SnepEyeSettings.Current.keyboardScale = v / 100f; Touch(); }, "0");
+            StepRow(page, ref c, "Taille du clavier (%)", 25f, 250f, 1f, 5f, 10f, () => Mathf.Round(SnepEyeSettings.Current.keyboardSize * 100f), v => { SnepEyeSettings.Current.keyboardSize = v / 100f; Touch(); }, "0");
             CloseCard(page, top, ref c);
 
             top = OpenCard(page, ref c, "Icones du dock");
