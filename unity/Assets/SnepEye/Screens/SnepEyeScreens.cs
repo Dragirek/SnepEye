@@ -26,9 +26,9 @@ namespace SnepEye
         public int maxCluster = 3;                 // un cluster = 3 écrans collés au maximum (gauche, centre, droite)
         public float startDistance = 1.6f;
         public float startWidth = 1.6f;
-        const float ScreenScale = 0.3f;            // les ecrans de depart sont 70 % plus petits qu'avant (la valeur serialisee de la scene n'est pas touchee)
-        /// <summary>Largeur d'un nouvel ecran (m).</summary>
-        public float DefaultWidth { get { return Mathf.Max(0.3f, startWidth * ScreenScale); } }
+        const float SavedShrink = 0.3f;            // les ecrans deja enregistres (trop grands) ont ete reduits une fois a 30 % de leur largeur (v111)
+        /// <summary>Largeur d'un nouvel ecran (m) : 1,6 m, la taille des ecrans reduits en v111 (la v111 avait mis 0,48 m, trop petit).</summary>
+        public float DefaultWidth { get { return Mathf.Max(0.3f, startWidth); } }
         [Tooltip("Hauteur du centre de l'écran par rapport aux yeux (m)")]
         public float heightOffset = -0.05f;
         public float hingeDegrees = 25f;
@@ -115,7 +115,7 @@ namespace SnepEye
                 foreach (var it in cfg.items)
                 {
                     if (panels.Count >= MaxAllowed) break;
-                    var p = NewPanel(Mathf.Clamp(it.monitor, 0, Mathf.Max(0, SnepEyeScreenNative.MonitorCount() - 1)), it.fps > 0 ? it.fps : defaultFps, Mathf.Clamp(shrink ? it.width * ScreenScale : it.width, 0.3f, 8f));
+                    var p = NewPanel(Mathf.Clamp(it.monitor, 0, Mathf.Max(0, SnepEyeScreenNative.MonitorCount() - 1)), it.fps > 0 ? it.fps : defaultFps, Mathf.Clamp(shrink ? it.width * SavedShrink : it.width, 0.3f, 8f));
                     p.transform.SetPositionAndRotation(it.pos, Quaternion.Euler(it.euler));
                     if (it.closed) p.SetContentActive(false);   // rangé dans la barre de tâches
                 }

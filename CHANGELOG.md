@@ -2,6 +2,10 @@
 
 Les versions les plus récentes sont en haut. Le mode d'emploi et la description actuelle des fonctions sont dans `README.md` et `unity/README_UNITY.md`.
 
+## v112 : taille de départ d'un nouvel écran
+- Un nouvel écran (ajout, « remettre à la taille de départ ») est de nouveau large de 1,6 m, la taille de tes écrans réduits par la v111. La v111 les avait mis à 0,48 m (30 % de 1,6 m) alors que la réduction à 30 % ne devait s'appliquer qu'aux écrans déjà enregistrés. Un écran ajouté en v111 reste à 0,48 m : agrandis-le (coin du bas) ou retire-le et ajoute-le de nouveau.
+- Non compilé ni testé dans Unity.
+
 ## v111 : écrans plus petits, ajout d'écran dans le panneau, mélange entièrement animé
 - **Écrans du PC** : largeur de départ de 1,6 m à 0,48 m (70 % plus petit), pour les nouveaux écrans et pour « remettre à la taille de départ ». Les écrans déjà enregistrés sont réduits à 30 % de leur largeur UNE fois, au premier lancement (réglage `snepeye_screens_shrink110`).
 - **Ajouter un écran** : le bouton du panneau de paramètres d'un écran change de PAGE dans ce même panneau (choix du moniteur, puis éventuellement d'une fenêtre d'application, avec Retour / Annuler) au lieu d'ouvrir un menu flottant qui pouvait se cacher derrière l'écran. Appelé depuis la page des réglages du casque, le panneau s'ouvre sur cette page, posé devant toi et plus près que les écrans.
