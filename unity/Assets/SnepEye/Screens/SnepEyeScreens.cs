@@ -26,6 +26,9 @@ namespace SnepEye
         public int maxCluster = 3;                 // un cluster = 3 écrans collés au maximum (gauche, centre, droite)
         public float startDistance = 1.6f;
         public float startWidth = 1.6f;
+        const float ScreenScale = 0.3f;            // les ecrans de depart sont 70 % plus petits qu'avant (la valeur serialisee de la scene n'est pas touchee)
+        /// <summary>Largeur d'un nouvel ecran (m).</summary>
+        public float DefaultWidth { get { return Mathf.Max(0.3f, startWidth * ScreenScale); } }
         [Tooltip("Hauteur du centre de l'écran par rapport aux yeux (m)")]
         public float heightOffset = -0.05f;
         public float hingeDegrees = 25f;
@@ -106,10 +109,13 @@ namespace SnepEye
             {
                 hingeDegrees = cfg.hinge;
                 snapEnabled = cfg.snap;
+                // une seule fois : les ecrans enregistres (trop grands) passent a 30 % de leur largeur
+                bool shrink = false;
+                try { shrink = PlayerPrefs.GetInt("snepeye_screens_shrink110", 0) == 0; if (shrink) { PlayerPrefs.SetInt("snepeye_screens_shrink110", 1); PlayerPrefs.Save(); } } catch (Exception) { }
                 foreach (var it in cfg.items)
                 {
                     if (panels.Count >= MaxAllowed) break;
-                    var p = NewPanel(Mathf.Clamp(it.monitor, 0, Mathf.Max(0, SnepEyeScreenNative.MonitorCount() - 1)), it.fps > 0 ? it.fps : defaultFps, Mathf.Clamp(it.width, 0.3f, 8f));
+                    var p = NewPanel(Mathf.Clamp(it.monitor, 0, Mathf.Max(0, SnepEyeScreenNative.MonitorCount() - 1)), it.fps > 0 ? it.fps : defaultFps, Mathf.Clamp(shrink ? it.width * ScreenScale : it.width, 0.3f, 8f));
                     p.transform.SetPositionAndRotation(it.pos, Quaternion.Euler(it.euler));
                     if (it.closed) p.SetContentActive(false);   // rangé dans la barre de tâches
                 }
@@ -123,7 +129,7 @@ namespace SnepEye
             }
             else
             {
-                var p = NewPanel(PickMonitor(), defaultFps, startWidth);
+                var p = NewPanel(PickMonitor(), defaultFps, DefaultWidth);
                 PlaceNewCluster(p);
                 Save();
             }
@@ -219,7 +225,7 @@ namespace SnepEye
         void AddScreenCore(int monitor, long windowHandle)
         {
             if (panels.Count >= MaxAllowed) return;
-            var p = NewPanel(monitor, defaultFps, startWidth, windowHandle);
+            var p = NewPanel(monitor, defaultFps, DefaultWidth, windowHandle);
             // le premier côté libre d'un cluster qui n'est pas complet (3 écrans), sinon un nouveau cluster
             bool placed = false;
             foreach (var q in panels)
@@ -460,10 +466,10 @@ namespace SnepEye
             return SnepEyeVrUi.Label(parent, label, pos, size, fontSize, anchor);
         }
 
-        Text MakeRowButton(string label, float h, Func<bool> vis, UnityAction onClick)
+        Text MakeRowButton(string label, float h, Func<bool> vis, UnityAction onClick, int fontSize = 24)
         {
             Text t;
-            SnepEyeVrUi.MakeButton(settings.transform, label, Vector2.zero, new Vector2(400f, h), onClick, out t, 24);
+            SnepEyeVrUi.MakeButton(settings.transform, label, Vector2.zero, new Vector2(400f, h), onClick, out t, fontSize);
             setRows.Add(new Row { rt = (RectTransform)t.transform.parent, h = h, vis = vis });
             return t;
         }
@@ -492,8 +498,9 @@ namespace SnepEye
 
             snapText = MakeRowButton("", 46f, () => panels.Count >= 2, () => { snapEnabled = !snapEnabled; Refresh(); Save(); });
             MakeRowButton("Dissocier cet ecran", 46f, () => settingsFor != null && IsAttached(settingsFor), () => { if (settingsFor != null) Detach(settingsFor); });
-            addText = MakeRowButton("+ Ajouter un ecran", 46f, null, () => RequestAddScreen());
+            addText = MakeRowButton("+ Ajouter un ecran", 46f, null, () => { setPage = 1; Refresh(); });   // change de PAGE dans ce panneau (pas de menu flottant en plus)
             MakeRowButton("Recentrer devant moi", 46f, null, () => RecenterAll());
+            BuildAddPages();
             go.SetActive(false);
             if (pointer != null) pointer.AddCanvas(settings);
             // réduire / fermer : ferment tous les deux le panneau ; coin bas droit : agrandit / réduit le panneau
@@ -560,117 +567,99 @@ namespace SnepEye
             return settings != null && settings.gameObject.activeSelf && settingsFor == p;
         }
 
-        // ------------------------------------------------------------------ choix du nouvel écran : écran réel ou virtuel
-        Canvas addDlg;
-        Text addInfo, addHeader, addModeText, addBackText;
-        readonly List<Button> addMonBtns = new List<Button>();
+        // ------------------------------------------------------------------ choix du nouvel ecran : des PAGES du panneau de parametres (pas de menu flottant en plus)
+        int setPage;   // 0 = reglages de l'ecran, 1 = choix d'un moniteur, 2 = choix d'une fenetre (ecran virtuel logiciel)
+        Text addInfo, addModeText, addBackText;
         readonly List<Text> addMonTexts = new List<Text>();
-        readonly List<Button> addWinBtns = new List<Button>();
         readonly List<Text> addWinTexts = new List<Text>();
         readonly List<SnepEyeWindows.Info> addWins = new List<SnepEyeWindows.Info>();
-        bool addWinMode;
         int addSizeIdx = 2;   // 1920 x 1080 par défaut
         const int DlgMax = 6, DlgWinMax = 7;
 
-        void BuildAddDialog()
+        void BuildAddPages()
         {
-            addDlg = SnepEyeVrUi.NewCanvas("Nouvel ecran", new Vector2(560, 700));
-            var tr = addDlg.transform;
-            var row = new Vector2(500, 50);
-            SnepEyeVrUi.Label(tr, "Nouvel ecran", new Vector2(0, 315), new Vector2(500, 44), 30);
-            addHeader = SnepEyeVrUi.Label(tr, "Ecrans reels (a leur resolution)", new Vector2(0, 262), new Vector2(500, 30), 20, TextAnchor.MiddleLeft);
+            // les lignes deja creees ne servent que sur la page des reglages (le titre sert partout)
+            foreach (var r in setRows)
+            {
+                if (r.rt == titleText.rectTransform) continue;
+                var old = r.vis;
+                r.vis = () => setPage == 0 && (old == null || old());
+            }
+            addMonTexts.Clear(); addWinTexts.Clear();
             for (int i = 0; i < DlgMax; i++)
             {
                 int idx = i;
-                Text t;
-                var b = SnepEyeVrUi.MakeButton(tr, "", new Vector2(0, 205 - 56 * i), row, () => AddRealScreen(idx), out t, 21);
-                addMonBtns.Add(b);
-                addMonTexts.Add(t);
+                addMonTexts.Add(MakeRowButton("", 46f, () => setPage == 1 && idx < SnepEyeScreenNative.MonitorCount(), () => AddRealScreen(idx), 20));
             }
             for (int i = 0; i < DlgWinMax; i++)
             {
                 int idx = i;
-                Text t;
-                var b = SnepEyeVrUi.MakeButton(tr, "", new Vector2(0, 205 - 56 * i), row, () => AddWindowChoice(idx), out t, 19);
-                addWinBtns.Add(b);
-                addWinTexts.Add(t);
+                addWinTexts.Add(MakeRowButton("", 46f, () => setPage == 2 && idx < addWins.Count, () => AddWindowChoice(idx), 18));
             }
-            SnepEyeVrUi.MakeButton(tr, "Ecran virtuel : une fenetre d'application", new Vector2(0, -150), row, () => ToggleAddMode(), out addModeText, 21);
-            addInfo = SnepEyeVrUi.Label(tr, "", new Vector2(0, -232), new Vector2(500, 100), 17, TextAnchor.UpperLeft);
+            addModeText = MakeRowButton("", 46f, () => setPage >= 1, () => ToggleAddMode(), 20);
+            addInfo = MakeText(settings.transform, "", Vector2.zero, new Vector2(400f, 60f), 17, TextAnchor.UpperLeft);
             addInfo.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SnepEyeVrUi.MakeButton(tr, "Annuler", new Vector2(0, -305), row, () => { if (addWinMode) { addWinMode = false; FillAddDialog(); } else CloseAddDialog(); }, out addBackText, 22);
-            addDlg.gameObject.SetActive(false);
-            if (pointer != null) pointer.AddCanvas(addDlg);
-            SnepEyeWindowChrome.Create("Nouvel ecran", addDlg.transform, SnepEyeElem.Menus, SnepEyeWindowChrome.CanvasHalf(addDlg), CloseAddDialog, CloseAddDialog).canMove = true;
+            setRows.Add(new Row { rt = addInfo.rectTransform, h = 60f, vis = () => setPage >= 1 && !string.IsNullOrEmpty(addInfo.text) });
+            addBackText = MakeRowButton("", 46f, () => setPage >= 1, () => { setPage = setPage == 2 ? 1 : 0; Refresh(); }, 22);
         }
 
-        void CloseAddDialog() { if (addDlg != null) addDlg.gameObject.SetActive(false); }
-
-        /// <summary>Demande quel écran ajouter : un moniteur réel (avec sa résolution) ou un écran virtuel logiciel (fenêtre d'application).</summary>
+        /// <summary>Demande quel écran ajouter depuis ailleurs (page des réglages du casque) : le panneau s'ouvre sur la page de choix, posé devant toi, plus près que les écrans (il ne se cache pas derrière).</summary>
         public void RequestAddScreen()
         {
-            if (panels.Count >= MaxAllowed) return;
-            if (addDlg == null) BuildAddDialog();
-            addWinMode = false;
-            FillAddDialog();
+            if (panels.Count == 0 || panels.Count >= MaxAllowed || settings == null) return;
+            OpenSettings(settingsFor != null ? settingsFor : panels[0]);
+            setPage = 1;
+            Refresh();
             Transform hd = Head;
-            Vector3 pos = hd != null ? hd.position + FlatForward(hd) * Mathf.Clamp(SnepEyeSettings.Current.openDistance, 0.3f, 2f) : transform.position;
-            if (hd != null) pos.y = hd.position.y - 0.05f;
-            Vector3 toHead = hd != null ? hd.position - pos : Vector3.back;
+            if (hd == null) return;
+            settingsFollow = false;
+            Vector3 pos = hd.position + FlatForward(hd) * Mathf.Clamp(Mathf.Min(SnepEyeSettings.Current.openDistance, startDistance * 0.5f), 0.3f, 0.8f);
+            pos.y = hd.position.y - 0.05f;
+            Vector3 toHead = hd.position - pos;
             toHead.y = 0f;
             if (toHead.sqrMagnitude < 1e-4f) toHead = Vector3.back;
-            addDlg.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(-toHead.normalized));
-            addDlg.gameObject.SetActive(true);
+            settings.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(-toHead.normalized));
         }
 
         void ToggleAddMode()
         {
-            if (!addWinMode) { addWinMode = true; FillAddDialog(); }
-            else { addSizeIdx = (addSizeIdx + 1) % SnepEyeWindows.Presets.Length; FillAddDialog(); }   // en mode fenêtres, ce bouton change la taille
+            if (setPage == 1) setPage = 2;
+            else addSizeIdx = (addSizeIdx + 1) % SnepEyeWindows.Presets.Length;   // en mode fenêtres, ce bouton change la taille
+            Refresh();
         }
 
-        /// <summary>Remplit le dialogue : liste des moniteurs, ou liste des fenêtres ouvertes + taille choisie.</summary>
-        void FillAddDialog()
+        /// <summary>Remplit la page de choix : liste des moniteurs, ou liste des fenêtres ouvertes + taille choisie.</summary>
+        void FillAddPage()
         {
-            if (addDlg == null) return;
             int n = SnepEyeScreenNative.MonitorCount();
-            for (int i = 0; i < DlgMax; i++)
+            if (setPage == 1)
             {
-                bool on = !addWinMode && i < n;
-                addMonBtns[i].gameObject.SetActive(on);
-                if (!on) continue;
-                int l, t, r, b;
-                int w = 0, h = 0;
-                if (SnepEyeScreenNative.MonitorRect(i, out l, out t, out r, out b)) { w = r - l; h = b - t; }
-                bool used = panels.Exists(x => x.monitor == i);
-                addMonTexts[i].text = SnepEyeLoc.F("Moniteur {0} - {1} x {2}", i + 1, w, h) + (used ? SnepEyeLoc.T("  (deja affiche)") : "");
+                for (int i = 0; i < DlgMax && i < n; i++)
+                {
+                    int l, t, r, b;
+                    int w = 0, h = 0;
+                    if (SnepEyeScreenNative.MonitorRect(i, out l, out t, out r, out b)) { w = r - l; h = b - t; }
+                    bool used = panels.Exists(x => x.monitor == i);
+                    addMonTexts[i].text = SnepEyeLoc.F("Moniteur {0} - {1} x {2}", i + 1, w, h) + (used ? SnepEyeLoc.T("  (deja affiche)") : "");
+                }
+                addModeText.text = SnepEyeLoc.T("Ecran virtuel : une fenetre d'application");
+                addInfo.text = n == 0 ? SnepEyeLoc.T("Aucun moniteur capturable.") : SnepEyeLoc.T("Ecrans reels (a leur resolution)");
+                addBackText.text = SnepEyeLoc.T("Annuler");
             }
-            if (addWinMode)
+            else
             {
                 addWins.Clear();
                 addWins.AddRange(SnepEyeWindows.List());
-                addHeader.text = SnepEyeLoc.T("Choisis la fenetre a afficher comme un ecran");
-                for (int i = 0; i < DlgWinMax; i++)
+                for (int i = 0; i < DlgWinMax && i < addWins.Count; i++)
                 {
-                    bool on = i < addWins.Count;
-                    addWinBtns[i].gameObject.SetActive(on);
-                    if (!on) continue;
                     string t = addWins[i].title;
-                    if (t.Length > 40) t = t.Substring(0, 39) + "...";
+                    if (t.Length > 30) t = t.Substring(0, 29) + "...";
                     bool used = panels.Exists(x => x.hwnd == addWins[i].hwnd);
                     addWinTexts[i].text = t + "  (" + addWins[i].width + "x" + addWins[i].height + ")" + (used ? SnepEyeLoc.T("  (deja affichee)") : "");
                 }
                 addModeText.text = SnepEyeLoc.T("Taille de la zone utile : ") + SnepEyeLoc.T(SnepEyeWindows.PresetName(addSizeIdx)) + SnepEyeLoc.T("  (clic = autre)");
-                addInfo.text = addWins.Count == 0 ? SnepEyeLoc.T("Aucune fenetre ouverte. Ouvre une application sur ton PC.") : "";
+                addInfo.text = addWins.Count == 0 ? SnepEyeLoc.T("Aucune fenetre ouverte. Ouvre une application sur ton PC.") : SnepEyeLoc.T("Choisis la fenetre a afficher comme un ecran");
                 addBackText.text = SnepEyeLoc.T("Retour");
-            }
-            else
-            {
-                addHeader.text = SnepEyeLoc.T("Ecrans reels (a leur resolution)");
-                addModeText.text = SnepEyeLoc.T("Ecran virtuel : une fenetre d'application");
-                for (int i = 0; i < DlgWinMax; i++) addWinBtns[i].gameObject.SetActive(false);
-                addInfo.text = n == 0 ? SnepEyeLoc.T("Aucun moniteur capturable.") : "";
-                addBackText.text = SnepEyeLoc.T("Annuler");
             }
         }
 
@@ -679,7 +668,7 @@ namespace SnepEye
             if (i < 0 || i >= addWins.Count) return;
             var wi = addWins[i];
             var pre = SnepEyeWindows.Presets[Mathf.Clamp(addSizeIdx, 0, SnepEyeWindows.Presets.Length - 1)];
-            CloseAddDialog();
+            setPage = 0;
             AddWindowScreen(wi.hwnd, pre[0], pre[1]);
             Refresh();
         }
@@ -693,7 +682,7 @@ namespace SnepEye
 
         void AddRealScreen(int monitor)
         {
-            CloseAddDialog();
+            setPage = 0;
             AddScreen(monitor);
             Refresh();
         }
@@ -702,17 +691,25 @@ namespace SnepEye
         {
             if (settings == null) return;
             settingsFor = p;
+            setPage = 0;
             settingsFollow = true;
             settings.gameObject.SetActive(true);
             Refresh();
             PlaceSettings();
         }
 
-        void CloseSettings() { if (settings != null) settings.gameObject.SetActive(false); settingsFor = null; }
+        void CloseSettings() { if (settings != null) settings.gameObject.SetActive(false); settingsFor = null; setPage = 0; }
 
         void Refresh()
         {
             if (settingsFor == null) return;
+            if (setPage != 0)
+            {
+                titleText.text = SnepEyeLoc.T("Nouvel ecran");
+                FillAddPage();
+                LayoutSettingsRows();
+                return;
+            }
             titleText.text = SnepEyeLoc.F("Ecran {0} / {1}", DisplayNumber(settingsFor), panels.Count);
             sourceText.text = settingsFor.hwnd != 0 ? settingsFor.SourceText() + SnepEyeLoc.T("  (clic = autre taille)") : SnepEyeLoc.T("Source : ") + settingsFor.SourceText();
             fpsText.text = SnepEyeLoc.F("Images / s : {0}", settingsFor.fps);

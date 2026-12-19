@@ -2,6 +2,12 @@
 
 Les versions les plus récentes sont en haut. Le mode d'emploi et la description actuelle des fonctions sont dans `README.md` et `unity/README_UNITY.md`.
 
+## v111 : écrans plus petits, ajout d'écran dans le panneau, mélange entièrement animé
+- **Écrans du PC** : largeur de départ de 1,6 m à 0,48 m (70 % plus petit), pour les nouveaux écrans et pour « remettre à la taille de départ ». Les écrans déjà enregistrés sont réduits à 30 % de leur largeur UNE fois, au premier lancement (réglage `snepeye_screens_shrink110`).
+- **Ajouter un écran** : le bouton du panneau de paramètres d'un écran change de PAGE dans ce même panneau (choix du moniteur, puis éventuellement d'une fenêtre d'application, avec Retour / Annuler) au lieu d'ouvrir un menu flottant qui pouvait se cacher derrière l'écran. Appelé depuis la page des réglages du casque, le panneau s'ouvre sur cette page, posé devant toi et plus près que les écrans.
+- **Rubik, mélange** : plus aucun tour sans animation. Durée de 5 s au minimum, plus pour un grand puzzle (0,12 s par tour en moyenne : environ 36 s pour 300 tours à 100x100x100).
+- Non compilé ni testé dans Unity.
+
 ## v110 : mélange en 5 secondes et complet
 - **Mélanger** dure 5 s quelle que soit la taille du puzzle (durées en cloche normalisées). Grands cubes (8 et plus) : chaque couche de chaque axe est tournée une fois dans un ordre au hasard (avant : 70 tours au plus, donc des faces encore grossières à 100x100x100). Au plus 40 tours sont animés ; les autres sont joués sans animation entre deux tours animés.
 - Non compilé ni testé dans Unity.

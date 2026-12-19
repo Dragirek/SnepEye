@@ -41,7 +41,6 @@ namespace SnepEye
 
         Text statusText, countText, pauseText;
         float[] scrDur;                        // duree de chaque tour du melange (somme = 5 s)
-        List<SnepEyePuzzle.Move>[] hiddenBefore;   // tours joues sans animation juste avant le tour anime d'indice i (grands puzzles)
         float solveElapsed, etaTimer;          // chrono de la resolution (hors pause) et rafraichissement du temps restant
 
         public SnepEyeRubikApp(SnepEyeDock d) : base(d, "rubik", "Rubik's Cube", "rubik", "Rubik's Cube, Pyraminx, Megaminx ou Skewb : melange-le, tourne-le ou regarde le solveur le resoudre en 3D, avec pause et compteur de mouvements.", 600f)
@@ -142,7 +141,6 @@ namespace SnepEye
         {
             if (curOn) { pz.Turn(cur); curOn = false; }
             queue.Clear(); qi = 0;
-            hiddenBefore = null;
             mode = Mode.Idle; paused = false;
             if (solving) { SnepEyeRubikSolver.Cancel = true; solving = false; }
             job = null;
@@ -221,21 +219,14 @@ namespace SnepEye
         {
             if (Busy) return;
             ClearBanner(); bannerShown = false;
-            // le melange dure 5 s quelle que soit la taille : au plus 40 tours sont animes, les autres (grands cubes) sont joues sans animation entre deux tours animes
-            var all = pz.ScrambleMoves(rnd);
-            int len = all.Count;
-            int anim = Math.Min(len, 40), hid = len - anim;
-            queue = all.GetRange(hid, anim);
-            hiddenBefore = new List<SnepEyePuzzle.Move>[anim];
-            for (int j = 0; j < anim; j++)
-            {
-                int a = (int)((long)j * hid / anim), b = (int)((long)(j + 1) * hid / anim);
-                if (b > a) hiddenBefore[j] = all.GetRange(a, b - a);
-            }
-            scrDur = new float[anim];
+            // tous les tours sont animes ; le melange dure 5 s, et plus pour un grand puzzle (0,12 s par tour en moyenne, soit une trentaine de secondes pour un 100x100x100)
+            queue = pz.ScrambleMoves(rnd);
+            int len = queue.Count;
+            float total = Mathf.Max(5f, len * 0.12f);
+            scrDur = new float[len];
             float sw = 0f;
-            for (int j = 0; j < anim; j++) { scrDur[j] = 1f / ScrambleSpeed(j, anim); sw += scrDur[j]; }
-            for (int j = 0; j < anim; j++) scrDur[j] *= 5f / sw;
+            for (int j = 0; j < len; j++) { scrDur[j] = 1f / ScrambleSpeed(j, len); sw += scrDur[j]; }
+            for (int j = 0; j < len; j++) scrDur[j] *= total / sw;
             qi = 0; mode = Mode.Scramble;
             scrambleLen = len; userMoves = 0; solverMoves = 0;
             solution = new List<SnepEyePuzzle.Move>();
@@ -330,12 +321,6 @@ namespace SnepEye
                     return;
                 }
                 if (v3 != null && v3.Busy) return;   // le joueur tient une tranche : on attend qu'il la lache
-                if (mode == Mode.Scramble && hiddenBefore != null && qi < hiddenBefore.Length && hiddenBefore[qi] != null)
-                {
-                    foreach (var h in hiddenBefore[qi]) pz.Turn(h);   // tours sans animation (grands puzzles), puis l'image est refaite d'un coup
-                    hiddenBefore[qi] = null;
-                    if (v3 != null) v3.End();
-                }
                 cur = queue[qi];
                 curOn = true;
                 curT = 0f;

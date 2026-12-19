@@ -416,7 +416,7 @@ namespace SnepEye
         /// <summary>Remet l'écran à sa largeur de départ (la hauteur suit le format de l'écran).</summary>
         public void ResetSize()
         {
-            width = owner != null ? owner.startWidth : 1.6f;
+            width = owner != null ? owner.DefaultWidth : 0.48f;
             if (width / aspect > MaxHeight) width = Mathf.Max(0.3f, MaxHeight * aspect);
             Layout();
             if (owner != null) owner.RelayoutAttached();
