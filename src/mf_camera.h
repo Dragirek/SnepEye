@@ -3,7 +3,7 @@
 // Pourquoi : le backend MSMF d'OpenCV insère un décodeur MJPEG de Windows (lent sur 3200x1200) et un convertisseur de couleurs, puis
 // recopie l'image. Ici on demande à la caméra son type natif MJPEG, on reçoit le JPEG compressé tel quel (aucun décodeur ni convertisseur
 // inséré : MF_READWRITE_DISABLE_CONVERTERS), on le décode avec libjpeg-turbo (SIMD) directement en BGR. Mode "faible latence" de Media
-// Foundation activé. Si quoi que ce soit échoue (caméra sans MJPEG à cette taille, JPEG non lisible...), main.cpp revient à OpenCV.
+// Foundation activé. Si quoi que ce soit échoue (caméra sans MJPEG à cette taille, JPEG non lisible...), tracker_main.cpp revient à OpenCV.
 #pragma once
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN

@@ -208,8 +208,8 @@ namespace SnepEye
             var shObject = Find<Shader>("SnepEyeObject");
             var model = Find<TextAsset>("camera_model");
             if (shComposite == null || shScreen == null) todo.Add("Les fichiers .shader de SnepEye sont introuvables : copie bien tout le dossier SnepEye dans Assets.");
-            string probeDir = SnepEyeAutoSetup.ProbeDir;
-            if (model == null && !File.Exists(Path.Combine(probeDir, "camera_model.json")))
+            string trackerDir = SnepEyeAutoSetup.TrackerDir;
+            if (model == null && !File.Exists(Path.Combine(trackerDir, "camera_model.json")))
                 todo.Add("camera_model.json introuvable : place le dossier SnepEye a cote du dossier Assets (le fichier y est lu tel quel, rien a glisser dans la scene) et lance SnepEyeTracker une fois avec la calibration.");
 
             // Rig : reception de la pose, mouvement de la tete, passthrough (cree les 2 cameras des yeux en dessous)
@@ -281,7 +281,7 @@ namespace SnepEye
             bool dll = SnepEyeAutoSetup.EnsureDll(false);   // copiee toute seule depuis SnepEye vers Assets/Plugins/x86_64 (hors du dossier SnepEye)
             if (!dll) todo.Add("SnepEyeScreen.dll introuvable : place le dossier SnepEye a cote de Assets (elle sera copiee toute seule dans Assets/Plugins/x86_64), sinon copie-la a la main dans Assets/Plugins/x86_64/.");
             todo.Add("Reglages graphiques optimises pour le casque (MSAA, SSAO, ombres... coupes ; detail dans la Console). A refaire a tout moment : menu SnepEye > Optimiser les reglages graphiques (GPU).");
-            if (!File.Exists(Path.Combine(probeDir, "SnepEyeTracker.exe")))
+            if (!File.Exists(Path.Combine(trackerDir, "SnepEyeTracker.exe")))
                 todo.Add("SnepEyeTracker.exe : place le dossier SnepEye a cote du dossier Assets, ou renseigne Launcher > Exe Path une seule fois (Unity retient le chemin).");
 
             EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());

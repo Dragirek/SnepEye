@@ -70,7 +70,7 @@ inline bool ReadCamYaml(const std::string& path, cv::Size& size, cv::Mat& K,
   return true;
 }
 
-// Module stéréo monté à l'envers (tourné de 180° autour de son axe) : la sonde tourne l'image entière de 180° (le haut est de nouveau en haut) ; la moitié
+// Module stéréo monté à l'envers (tourné de 180° autour de son axe) : SnepEyeTracker tourne l'image entière de 180° (le haut est de nouveau en haut) ; la moitié
 // gauche de l'image tournée vient alors du capteur DROIT, et inversement. La calibration d'un module ne dépend pas de son montage, mais ses fichiers
 // décrivent « gauche = capteur A, droite = capteur B » avec des images à l'endroit : cette fonction les ré-exprime pour l'image tournée (et revient en arrière
 // si on la rappelle : c'est une involution ; `roll` bascule 0 <-> 1).

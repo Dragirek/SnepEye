@@ -342,7 +342,7 @@ void FillBackends(int id) {
   SetSel(id, sel >= 0 ? sel : 0);
 }
 
-// Sens de la caméra (montée à l'envers ou de côté) : même numérotation que camopen::Orient dans la sonde.
+// Sens de la caméra (montée à l'envers ou de côté) : même numérotation que camopen::Orient dans SnepEyeTracker.
 void FillOrient(int id) {
   int sel = GetSel(id);
   ClearCombo(id);
@@ -469,7 +469,7 @@ std::vector<CamMode> QueryModes(int idx) {
 
 // ------------------------------------------------------------------ liste « Mode » des caméras des yeux et de la bouche
 // Même principe que la page Caméra, mais tous les formats sont proposés (beaucoup de petites caméras noir et blanc ne font que du YUY2) :
-// « Automatique » garde le comportement d'avant (la sonde essaie plusieurs modes), un mode choisi est demandé tel quel puis, s'il échoue, la sonde retombe sur « Automatique ».
+// « Automatique » garde le comportement d'avant (SnepEyeTracker essaie plusieurs modes), un mode choisi est demandé tel quel puis, s'il échoue, SnepEyeTracker retombe sur « Automatique ».
 struct CamModeEntry { int w, h, fps; unsigned long fourcc; };
 const unsigned long kFourccYuy2 = 0x32595559UL, kFourccNv12 = 0x3231564EUL;
 
@@ -533,7 +533,7 @@ void FillModeCombo(ModeSlot& s, int comboId) {
   ClearCombo(comboId);
   AddItem(comboId, s.state == 1 ? Tr(L"Automatique (la caméra n'a pas répondu : modes non lus, cliquer sur Actualiser)",
                                       L"Automatic (the camera did not answer: modes not read, click Refresh)")
-                                : Tr(L"Automatique (la sonde essaie plusieurs modes)", L"Automatic (the probe tries several modes)"));
+                                : Tr(L"Automatique (SnepEyeTracker essaie plusieurs modes)", L"Automatic (SnepEyeTracker tries several modes)"));
   int byRes, byFps;
   BestOfModes(s.list, &byRes, &byFps);
   int sel = 0;
@@ -1365,8 +1365,8 @@ void OnPageChanged();   // défini plus bas (aperçus, mode services)
 //  - « suivi » : lancé par le bouton Démarrer (ou par Unity) ; tout tourne (caméra stéréo, tracking 6DoF, passthrough, Bluetooth...)
 //  - « services » : lancé tout seul quand on a besoin d'un aperçu ou d'une calibration SANS suivi (IMU, yeux, bouche) ;
 //    pas de tracking, caméras ouvertes seulement pendant un aperçu ; s'arrête après 20 s d'inactivité.
-struct ProbeProcs { bool full = false, svc = false; };
-ProbeProcs g_procs;
+struct TrackerProcs { bool full = false, svc = false; };
+TrackerProcs g_procs;
 DWORD g_svcPid = 0;
 HANDLE g_svcProc = nullptr;
 DWORD g_svcReadyAt = 0, g_svcIdleSince = 0, g_svcLastStart = 0, g_svcStopDeadline = 0;
@@ -1383,7 +1383,7 @@ struct CalPage {
   FILETIME stStamp = {0, 0}, infoStamp = {0, 0};
   int step = 0;                // calview::Step affiché
   bool wantVerify = false;
-  bool starting = false;       // « Commencer » demandé : CALSTART est renvoyé tant que la sonde n'a pas répondu
+  bool starting = false;       // « Commencer » demandé : CALSTART est renvoyé tant que SnepEyeTracker n'a pas répondu
   DWORD startReq = 0, lastStartSend = 0, lastPoll = 0, flashUntil = 0, lastCancel = 0, verifySentAt = 0;
   int lastAccept = -1, verifySentSeq = -1;
   std::wstring note;           // message sous le bouton « Commencer »
@@ -1391,7 +1391,7 @@ struct CalPage {
 };
 CalPage g_cp;
 
-void ScanProbes() {
+void ScanTrackers() {
   bool full = false, svc = false;
   HANDLE s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
   if (s != INVALID_HANDLE_VALUE) {
@@ -1420,7 +1420,7 @@ void KillPid(DWORD pid) {
   if (p) { TerminateProcess(p, 0); CloseHandle(p); }
 }
 
-void KillProbe() {
+void KillTracker() {
   HANDLE s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
   if (s == INVALID_HANDLE_VALUE) return;
   PROCESSENTRY32W e;
@@ -1453,7 +1453,7 @@ void SendCmd(char c) { SendUdp(9877, std::string(1, c)); }
 // Les champs invalides ou incomplets sont laissés de côté (aucune boîte de dialogue) ; « Enregistrer » enregistre toujours tout le reste.
 void ApplyLiveConfig() {
   if (g_loading) return;
-  ScanProbes();
+  ScanTrackers();
   LoadCfg();
   const std::string before = TrackerSig();
   const bool prevQuiet = g_quietSave;
@@ -1467,7 +1467,7 @@ void ApplyLiveConfig() {
   if (two && GetSel(ID_CAM) == GetSel(ID_CAMR)) okCam = false;
   if (okCam) WriteCameraKeys(w, h, f, two);
   WriteTrackerKeys(efps, mfps);
-  {   // port de l'IMU : lu par la sonde à son démarrage (page Capteurs, calibration...) : pris en compte sans « Enregistrer »
+  {   // port de l'IMU : lu par SnepEyeTracker à son démarrage (page Capteurs, calibration...) : pris en compte sans « Enregistrer »
     const int ps = GetSel(ID_PORT);
     g_cfg["portname"] = (ps > 0 && (size_t)ps - 1 < g_ports.size()) ? g_ports[ps - 1] : "";
   }
@@ -1544,8 +1544,8 @@ bool StartServices(bool interactive) {
 }
 
 // Un SnepEyeTracker est-il là pour répondre ? Sinon on lance le mode services. Retourne le délai (ms) à attendre avant d'envoyer une commande.
-DWORD EnsureProbe() {
-  ScanProbes();
+DWORD EnsureTracker() {
+  ScanTrackers();
   if (g_procs.full) return 0;
   if (g_procs.svc) {
     LONG left = (LONG)(g_svcReadyAt - GetTickCount());
@@ -1554,7 +1554,7 @@ DWORD EnsureProbe() {
   return StartServices(true) ? 2200 : 0;
 }
 
-void StartProbe() {
+void StartTracker() {
   if (!SaveFields()) return;
   std::wstring exe = ExeDir() + L"\\SnepEyeTracker.exe";
   if (!FileExists(exe)) {
@@ -1563,7 +1563,7 @@ void StartProbe() {
                 Tr(L"Démarrer", L"Start"), MB_OK | MB_ICONERROR);
     return;
   }
-  ScanProbes();
+  ScanTrackers();
   if (g_procs.full) return;
   std::wstring cmd = L"\"" + exe + L"\" --auto --cv-threads " + std::to_wstring(CfgInt("app_cvthreads", 2));
   if (!IsChecked(ID_BLE)) cmd += L" --no-ble";
@@ -1587,21 +1587,21 @@ void StartProbe() {
   g_lastMount.clear(); g_lastEye.clear(); g_lastMouth.clear();
 }
 
-void StopProbe() {
+void StopTracker() {
   SendCmd('Q');
   g_stopDeadline = GetTickCount() + 4000;   // arrêt propre d'abord ; sinon on force
 }
 
 // « Démarrer le suivi » : si le mode services tourne (il garde la caméra, le port de l'IMU...), on l'arrête d'abord.
 void StartTracking() {
-  ScanProbes();
+  ScanTrackers();
   if (g_procs.svc) {
     SendCmd('Q');
     g_startAfterSvc = true;
     g_svcStopDeadline = GetTickCount() + 3500;
     return;
   }
-  StartProbe();
+  StartTracker();
 }
 
 // ------------------------------------------------------------------ aperçus des caméras
@@ -1806,7 +1806,7 @@ LRESULT CALLBACK PvProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 void TogglePreview(int idx) {
   g_pvOn[idx] = !g_pvOn[idx];
-  if (g_pvOn[idx]) { ApplyLiveConfig(); EnsureProbe(); }   // l'aperçu doit montrer les caméras choisies maintenant, pas celles du dernier « Enregistrer »
+  if (g_pvOn[idx]) { ApplyLiveConfig(); EnsureTracker(); }   // l'aperçu doit montrer les caméras choisies maintenant, pas celles du dernier « Enregistrer »
   OnFastTick();
 }
 
@@ -2023,7 +2023,7 @@ void CalPoll(bool force = false) {
   if (g_procs.full != g_cp.lastRun) { g_cp.lastRun = g_procs.full; changed = true; }
   if (g_cp.flashUntil && now > g_cp.flashUntil) { g_cp.flashUntil = 0; changed = true; }
   if (g_cp.step == kVerify && g_cp.verifySentAt != 0) changed = true;   // « mesure en cours » devient « mesure impossible » au bout de 2,5 s
-  if (!g_procs.full) {   // plus de sonde : l'état lu n'est plus valable
+  if (!g_procs.full) {   // plus de SnepEyeTracker : l'état lu n'est plus valable
     if (g_cp.st.state != "idle") { g_cp.st = Status(); changed = true; }
     g_cp.wantVerify = false;
   }
@@ -2058,7 +2058,7 @@ void CalPoll(bool force = false) {
   if (changed) CalUpdateUi();
 }
 
-// Rend la main à la sonde (le suivi reprend) si une calibration est restée ouverte, hors calcul (l'annuler bloquerait la sonde jusqu'à sa fin).
+// Rend la main à SnepEyeTracker (le suivi reprend) si une calibration est restée ouverte, hors calcul (l'annuler bloquerait SnepEyeTracker jusqu'à sa fin).
 void CalCancelIfOpen(bool force) {
   if (!g_procs.full) return;
   const std::string& st = g_cp.st.state;
@@ -2098,7 +2098,7 @@ void CalStart() {
   g_cp.startReq = GetTickCount();
   g_cp.lastStartSend = 0;
   g_cp.lastAccept = -1;
-  ScanProbes();
+  ScanTrackers();
   if (!g_procs.full) StartTracking();
   CalPoll(true);
   CalUpdateUi();
@@ -2519,17 +2519,17 @@ void FixScale() {
   if (f < 0.6 || f > 1.6) q += Tr(L"\n\nL'écart est grand : vérifie ta mesure. Si elle est juste, la calibration est probablement mauvaise (refais-la).", L"\n\nThe gap is large: check your measurement. If it is right, the calibration is probably bad (redo it).");
   if (MessageBoxW(g_wnd, q.c_str(), Tr(L"Corriger l'échelle", L"Fix the scale"), MB_YESNO | MB_ICONQUESTION) != IDYES) return;
   wchar_t nbs[32];
-  swprintf(nbs, 32, L"%.2f", nb);   // point décimal : la sonde lit la base avec atof
+  swprintf(nbs, 32, L"%.2f", nb);   // point décimal : SnepEyeTracker lit la base avec atof
   SetText(ID_BASE, nbs);
   if (!SaveFields()) return;
   g_restartAfterStop = true;
   g_restartDeadline = GetTickCount() + 8000;
-  StopProbe();
+  StopTracker();
 }
 
 // ------------------------------------------------------------------ état de la fenêtre
 void UpdateState() {
-  ScanProbes();
+  ScanTrackers();
   const bool running = g_procs.full;
   g_running = running;
   if (!running) g_stopDeadline = 0;
@@ -2541,7 +2541,7 @@ void UpdateState() {
     SetTextIfChanged(H(ID_STATUS), running ? Tr(L"En marche", L"Running") : g_procs.svc ? Tr(L"Services (sans suivi)", L"Services (no tracking)") : Tr(L"Arrêté", L"Stopped"));
   }
   SetTextIfChanged(H(ID_STATS), running && !g_lastStats.empty() ? LogToW(g_lastStats) : std::wstring());
-  if (g_stopDeadline && running && (LONG)(GetTickCount() - g_stopDeadline) > 0) { KillProbe(); g_stopDeadline = 0; }
+  if (g_stopDeadline && running && (LONG)(GetTickCount() - g_stopDeadline) > 0) { KillTracker(); g_stopDeadline = 0; }
 
   // « Corriger l'échelle » : on relance le suivi dès que l'ancien s'est arrêté
   if (g_restartAfterStop) {
@@ -2552,7 +2552,7 @@ void UpdateState() {
 
   // « Démarrer le suivi » demandé pendant le mode services : on attend qu'il ait rendu la caméra et le port série
   if (g_startAfterSvc) {
-    if (!g_procs.svc) { g_startAfterSvc = false; StartProbe(); ScanProbes(); }
+    if (!g_procs.svc) { g_startAfterSvc = false; StartTracker(); ScanTrackers(); }
     else if ((LONG)(GetTickCount() - g_svcStopDeadline) > 0) KillPid(g_svcPid);
   }
 
@@ -3035,14 +3035,14 @@ void CreateControls() {
   }
 }
 
-// Changement de page : l'aperçu de l'ancienne page s'arrête (plus aucune demande envoyée, la sonde le coupe seule), celui de la nouvelle reprend s'il était activé.
+// Changement de page : l'aperçu de l'ancienne page s'arrête (plus aucune demande envoyée, SnepEyeTracker le coupe seule), celui de la nouvelle reprend s'il était activé.
 void OnPageChanged() {
   CalBackground();               // une calibration laissée ouverte sur une autre page est annulée : le suivi reprend
   if (g_page == PG_CALIB) CalPoll(true);
   if (g_page == PG_FACE && g_eyeMode.stale) RebuildEyeModes();        // avant OnFastTick : un aperçu démarré occuperait les caméras
   if (g_page == PG_FACE && g_mouthMode.stale) RebuildMouthModes();
   OnFastTick();
-  if (g_page == PG_SENSORS && GetSel(ID_PORT) > 0) EnsureProbe();   // lecture de l'IMU en direct dans la page Capteurs
+  if (g_page == PG_SENSORS && GetSel(ID_PORT) > 0) EnsureTracker();   // lecture de l'IMU en direct dans la page Capteurs
   UpdateState();
 }
 
@@ -3165,7 +3165,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case ID_EYESWAP:
           if (code == BN_CLICKED) ApplyLiveConfig();
           break;
-        case ID_CAMROLL:   // lu au démarrage de la sonde : le suivi en cours doit être relancé (l'aperçu, lui, suit tout de suite)
+        case ID_CAMROLL:   // lu au démarrage de SnepEyeTracker : le suivi en cours doit être relancé (l'aperçu, lui, suit tout de suite)
           if (code == BN_CLICKED) {
             ApplyLiveConfig();
             if (g_procs.full) MessageBoxW(g_wnd, Tr(L"Arrête puis relance le suivi pour appliquer ce réglage. La calibration n'a pas besoin d'être refaite : elle est adaptée automatiquement.",
@@ -3176,7 +3176,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case ID_PV_CAM: TogglePreview(0); UpdateState(); break;
         case ID_PV_EYE: TogglePreview(1); UpdateState(); break;
         case ID_PORT:
-          if (code == CBN_SELCHANGE && !g_loading) ApplyLiveConfig();   // le port choisi sert tout de suite (sonde relancée si besoin)
+          if (code == CBN_SELCHANGE && !g_loading) ApplyLiveConfig();   // le port choisi sert tout de suite (SnepEyeTracker relancé si besoin)
           break;
         case ID_PORT_REFRESH:
           ScanPorts();
@@ -3191,12 +3191,12 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             SetWindowTextW(H(ID_STATUS), Tr(L"Enregistré", L"Saved"));
             g_msgUntil = GetTickCount() + 2500;
             if (g_msgUntil == 0) g_msgUntil = 1;
-            ScanProbes();
+            ScanTrackers();
             if (g_procs.svc) SendCmd('Q');   // le mode services relit la configuration : il est relancé tout seul si une page en a besoin
           }
           break;
         case ID_START:
-          if (g_running) StopProbe(); else StartTracking();
+          if (g_running) StopTracker(); else StartTracking();
           UpdateState();
           break;
         case ID_A_RESTART: SendCmd('T'); break;
@@ -3258,10 +3258,10 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
           }
           break;
         case ID_CAL_VBACK: if (code == BN_CLICKED) { g_cp.wantVerify = false; CalPoll(true); } break;
-        case ID_M_STEP1: QueueUdp(9877, "MOUNT", EnsureProbe()); break;    // fonctionne sans suivi : le mode services lit l'IMU
-        case ID_M_STEP2: QueueUdp(9877, "MOUNTX", EnsureProbe()); break;
-        case ID_M_RESET: QueueUdp(9877, "0", EnsureProbe()); break;
-        case ID_M_FLIP: QueueUdp(9877, "MOUNTFLIP", EnsureProbe()); break;
+        case ID_M_STEP1: QueueUdp(9877, "MOUNT", EnsureTracker()); break;    // fonctionne sans suivi : le mode services lit l'IMU
+        case ID_M_STEP2: QueueUdp(9877, "MOUNTX", EnsureTracker()); break;
+        case ID_M_RESET: QueueUdp(9877, "0", EnsureTracker()); break;
+        case ID_M_FLIP: QueueUdp(9877, "MOUNTFLIP", EnsureTracker()); break;
       }
       return 0;
     }

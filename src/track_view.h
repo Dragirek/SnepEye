@@ -1,6 +1,6 @@
 #pragma once
 // Vue du suivi pour l'application (aperçu 800x300, source « Suivi ») : la trajectoire vue de dessus (grille, chemin, position, flèche de cap),
-// la hauteur dans le temps et l'état du suivi (points, calcul, sol). Rien n'est calculé tant que l'application ne la demande pas : main.cpp
+// la hauteur dans le temps et l'état du suivi (points, calcul, sol). Rien n'est calculé tant que l'application ne la demande pas : tracker_main.cpp
 // ne fait que recopier quelques nombres par image (Update), le dessin n'est fait que par Draw() quand l'aperçu est demandé.
 #include <algorithm>
 #include <cmath>

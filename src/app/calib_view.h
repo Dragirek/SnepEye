@@ -1,5 +1,5 @@
 // calib_view.h : tout ce que la page « Calibration » de SnepEye a besoin de savoir, SANS aucune dépendance à Windows (testable sous Linux) :
-//  - lecture de calib_status.json / calib_info.json écrits par SnepEyeTracker (voir calib_session.h, StatusJson, et main.cpp, WriteCalibInfo)
+//  - lecture de calib_status.json / calib_info.json écrits par SnepEyeTracker (voir calib_session.h, StatusJson, et tracker_main.cpp, WriteCalibInfo)
 //  - les 16 poses à montrer (textes français / anglais, position de la mire « fantôme »)
 //  - projection d'une mire en perspective (pour dessiner les conseils)
 //  - choix de l'étape affichée, géométrie de l'aperçu, messages
@@ -105,7 +105,7 @@ struct Status {
   double progress = 0, stillness = 0, squareMm = 0, cprogress = 0;
   double covX = 0, covY = 0, covSize = 0, covSkew = 0;   // jauges de couverture 0..1 (X, Y, taille, inclinaison)
   bool foundL = false, foundR = false, swapEyes = false, applied = false, ready = false;
-  std::vector<float> corners;   // x y x y... normalisés 0..1 dans l'image de l'œil « gauche » de la sonde
+  std::vector<float> corners;   // x y x y... normalisés 0..1 dans l'image de l'œil « gauche » de SnepEyeTracker
   int verifySeq = 0;
   double verifyEstMm = 0, verifyRatio = 0;
   Result result;
@@ -391,7 +391,7 @@ inline void ProjectBoard(const Pose& p, int squaresX, int squaresY, double x, do
 // ------------------------------------------------------------------ aperçu partagé (800 x 300, image stéréo réduite avec bandes sombres si le format diffère)
 struct EyeRect { double x, y, w, h; };
 
-// Rectangle de l'œil « gauche » de la sonde dans l'aperçu. swap : les yeux sont inversés (l'œil « gauche » est alors la moitié droite de l'image brute).
+// Rectangle de l'œil « gauche » de SnepEyeTracker dans l'aperçu. swap : les yeux sont inversés (l'œil « gauche » est alors la moitié droite de l'image brute).
 inline EyeRect PreviewEye(int eyeW, int eyeH, bool swap, int bufW = 800, int bufH = 300) {
   if (eyeW <= 0 || eyeH <= 0) { eyeW = 4; eyeH = 3; }
   const double fw = 2.0 * eyeW, fh = eyeH;

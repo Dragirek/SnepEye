@@ -687,7 +687,7 @@ class Session {
 
   void MarkApplied() { std::lock_guard<std::mutex> l(m_); applied_ = true; version_++; }
 
-  // Les yeux sont-ils echanges dans la sonde ? (Unity en a besoin pour savoir quelle moitie de l'image brute est la camera « gauche ».)
+  // Les yeux sont-ils echanges dans SnepEyeTracker ? (Unity en a besoin pour savoir quelle moitie de l'image brute est la camera « gauche ».)
   void SetSwapped(bool s) { if (swapEyes_.load() != s) { swapEyes_ = s; version_++; } }
 
   // Vérification à la règle : distance (mm) mesurée entre la vitre des objectifs et la mire (tenue de face). Utilise la dernière détection.

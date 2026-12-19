@@ -12,7 +12,7 @@ endif()
 
 find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs videoio highgui calib3d features2d video dnn)
 
-add_executable(SnepEyeTracker src/main.cpp src/ble_remote.cpp src/ble_hub.cpp src/eye_tracker.cpp src/mouth_tracker.cpp)
+add_executable(SnepEyeTracker src/tracker_main.cpp src/ble_remote.cpp src/ble_hub.cpp src/eye_tracker.cpp src/mouth_tracker.cpp)
 target_include_directories(SnepEyeTracker PRIVATE src)
 target_link_libraries(SnepEyeTracker PRIVATE ${OpenCV_LIBS} setupapi mfplat mf mfuuid mfreadwrite ole32 ws2_32 windowsapp)
 if(MSVC)

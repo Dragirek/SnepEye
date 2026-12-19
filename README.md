@@ -31,11 +31,26 @@ Un casque de réalité augmentée fait maison : deux caméras + une IMU (BNO085)
 | Dossier | Rôle |
 |---|---|
 | `src/` | Programmes Windows en C++ : `SnepEyeTracker` (suivi), `SnepEye` (fenêtre de contrôle), `SnepEyeAudio` (moteur audio), `SnepEyeScreen.dll` (capture d'écran pour Unity) |
-| `unity/` | Le dossier `Assets/SnepEye` à copier dans Unity 6 |
+| `unity/` | Le dossier `Assets/SnepEye` à copier dans Unity 6 (rangé par sujet, voir ci-dessous) |
 | `firmware/` | Programmes des cartes ESP32-C3 : IMU du casque et télécommande Bluetooth |
 | `calibration/` | Calibration d'exemple de la caméra |
 | `docs/` | Toute la documentation, par catégories |
 | `tests/` | Tests des parties logiques (pour les développeurs) |
+
+### Dans `unity/Assets/SnepEye/`
+
+| Sous-dossier | Contenu |
+|---|---|
+| `Core/` | Réglages, langues et traductions, maths, réseau (UDP), outils communs |
+| `Tracking/` | Lancement de `SnepEyeTracker.exe`, pose reçue, passthrough, suivi des yeux, de la bouche et du visage |
+| `Devices/` | Bluetooth, télécommande, caméras supplémentaires, audio |
+| `Ui/` | Interface VR : dock, fenêtres, clavier virtuel, thème, réglages |
+| `Screens/` | Écrans virtuels (capture des écrans Windows) |
+| `Apps/` | Applications : caméra, calendrier, horloge, miroir, mixeur, piano, scan d'affiches, soundboard, voix, objets 3D |
+| `Weather/` | Application météo |
+| `Games/` | Jeux (morpions, échecs, dames, bataille navale, puissance 4, démineur, dés, machine à sous, Rubik's Cube) |
+| `Shaders/` | Les 4 shaders à renseigner dans la scène |
+| `Editor/`, `Resources/` | Outils de l'éditeur (menu *SnepEye*) ; shaders chargés automatiquement (obligatoirement sous ce nom) |
 
 ## Compilation automatique
 

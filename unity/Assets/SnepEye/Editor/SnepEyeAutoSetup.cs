@@ -19,12 +19,12 @@ namespace SnepEye
         static SnepEyeAutoSetup() { EditorApplication.delayCall += () => EnsureDll(false); }
 
         /// <summary>Dossier de SnepEyeTracker : celui de Launcher > Exe Path (scene ouverte) s'il est renseigne, sinon SnepEye a cote de Assets, sinon le dernier chemin retenu.</summary>
-        public static string ProbeDir
+        public static string TrackerDir
         {
             get
             {
                 var l = Object.FindFirstObjectByType<SnepEyeLauncher>();
-                return SnepEyeProbePaths.Dir(l != null ? l.exePath : "");
+                return SnepEyeTrackerPaths.Dir(l != null ? l.exePath : "");
             }
         }
 
@@ -39,11 +39,11 @@ namespace SnepEye
         public static bool EnsureDll(bool report)
         {
             if (DllInProject()) return true;
-            string src = Path.Combine(Path.Combine(ProbeDir, "Unity-plugin"), "SnepEyeScreen.dll");   // dossier SnepEye : le plugin Unity est range a part
-            if (!File.Exists(src)) src = Path.Combine(ProbeDir, "SnepEyeScreen.dll");
+            string src = Path.Combine(Path.Combine(TrackerDir, "Unity-plugin"), "SnepEyeScreen.dll");   // dossier SnepEye : le plugin Unity est range a part
+            if (!File.Exists(src)) src = Path.Combine(TrackerDir, "SnepEyeScreen.dll");
             if (!File.Exists(src))
             {
-                if (report) Debug.LogWarning("SnepEye : SnepEyeScreen.dll introuvable (ni dans le projet, ni dans " + ProbeDir + ").");
+                if (report) Debug.LogWarning("SnepEye : SnepEyeScreen.dll introuvable (ni dans le projet, ni dans " + TrackerDir + ").");
                 return false;
             }
             try
@@ -52,7 +52,7 @@ namespace SnepEye
                 Directory.CreateDirectory(dstDir);
                 File.Copy(src, Path.Combine(dstDir, "SnepEyeScreen.dll"), true);
                 AssetDatabase.ImportAsset("Assets/Plugins/x86_64/SnepEyeScreen.dll");
-                Debug.Log("SnepEye : SnepEyeScreen.dll copiee dans Assets/Plugins/x86_64 (depuis " + ProbeDir + "). Si les ecrans virtuels restent absents, redemarre Unity une fois.");
+                Debug.Log("SnepEye : SnepEyeScreen.dll copiee dans Assets/Plugins/x86_64 (depuis " + TrackerDir + "). Si les ecrans virtuels restent absents, redemarre Unity une fois.");
                 return true;
             }
             catch (System.Exception e)
@@ -70,7 +70,7 @@ namespace SnepEye
             bool dll = EnsureDll(true);
             var l = Object.FindFirstObjectByType<SnepEyeLauncher>();
             string field = l != null ? l.exePath : null;
-            string pd = ProbeDir;
+            string pd = TrackerDir;
             bool exe = File.Exists(Path.Combine(pd, "SnepEyeTracker.exe"));
             bool model = File.Exists(Path.Combine(pd, "camera_model.json"));
             string src = l == null ? "aucun Launcher dans la scene ouverte (ouvre ta scene SnepEye)" : "Launcher > Exe Path = \"" + field + "\"";
@@ -90,9 +90,9 @@ namespace SnepEye
             // SnepEyeTracker.exe introuvable : on propose de le designer, et Unity s'en souvient (aussi pour la DLL et camera_model.json)
             if (!EditorUtility.DisplayDialog("SnepEye", msg + "\n\nDesigner SnepEyeTracker.exe maintenant ?", "Choisir SnepEyeTracker.exe...", "Plus tard")) return;
             string pick = EditorUtility.OpenFilePanel("Choisir SnepEyeTracker.exe", string.IsNullOrEmpty(pd) ? "" : pd, "exe");
-            string found = SnepEyeProbePaths.Normalize(pick);
+            string found = SnepEyeTrackerPaths.Normalize(pick);
             if (found.Length == 0) return;
-            SnepEyeProbePaths.Remember(found);
+            SnepEyeTrackerPaths.Remember(found);
             if (l != null)
             {
                 Undo.RecordObject(l, "Exe Path SnepEye");

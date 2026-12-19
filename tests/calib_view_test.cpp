@@ -1,4 +1,4 @@
-// Test de calib_view.h (page Calibration de snepeye_app) : lecture des fichiers d'etat ecrits par la sonde, projection de la mire, geometrie de l'apercu.
+// Test de calib_view.h (page Calibration de snepeye_app) : lecture des fichiers d'etat ecrits par SnepEyeTracker, projection de la mire, geometrie de l'apercu.
 // Les JSON viennent du VRAI moteur (calib_session.h), pas d'un exemple ecrit a la main.
 #include <cstdio>
 #include <fstream>
@@ -32,7 +32,7 @@ int main(int argc, char** argv) {
   int ng = 0;
   Goals(&ng);
   CHECK(ng == st.goalCount, "la table des poses (%d) doit avoir autant d'entrees que le moteur (%d)", ng, st.goalCount);
-  CHECK(DecideStep(true, st, false) == kCapture && DecideStep(false, st, false) == kPrep, "etape capture / sonde absente");
+  CHECK(DecideStep(true, st, false) == kCapture && DecideStep(false, st, false) == kPrep, "etape capture / SnepEyeTracker absent");
   s.Cancel();
   Status idle;
   CHECK(ParseStatus(s.StatusJson(), idle) && idle.state == "idle" && DecideStep(true, idle, false) == kPrep, "etat repos");
@@ -118,7 +118,7 @@ int main(int argc, char** argv) {
   EyeRect e = PreviewEye(800, 600, false);
   CHECK(std::fabs(e.x) < 1e-9 && std::fabs(e.w - 400) < 1e-9 && std::fabs(e.h - 300) < 1e-9, "apercu 1600x600 : %.1f %.1f %.1f %.1f", e.x, e.y, e.w, e.h);
   e = PreviewEye(800, 600, true);
-  CHECK(std::fabs(e.x - 400) < 1e-9, "yeux inverses : l'oeil gauche de la sonde est la moitie droite (%.1f)", e.x);
+  CHECK(std::fabs(e.x - 400) < 1e-9, "yeux inverses : l'oeil gauche de SnepEyeTracker est la moitie droite (%.1f)", e.x);
   e = PreviewEye(640, 480, false);
   CHECK(std::fabs(e.h - 300) < 1e-9 && std::fabs(e.w - 400) < 1e-9 && e.x >= 0, "apercu 1280x480 : %.1f %.1f %.1f %.1f", e.x, e.y, e.w, e.h);
   e = PreviewEye(1600, 600, false);

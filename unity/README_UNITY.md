@@ -85,7 +85,7 @@ Ajoute chaque composant avec *Add Component* (tape son nom). Puis remplis les ch
 | Pointer | SnepEyePointer | Remote | le SnepEyeRemote du même objet |
 | | | Passthrough | le composant SnepEyePassthrough (objet Rig) |
 | | | Canvases | **laisse vide** (les menus s'ajoutent tout seuls) |
-| Launcher | SnepEyeLauncher | Exe Path | chemin complet d'`SnepEyeTracker.exe`, ou laisse vide si le dossier `SnepEye` est à côté de `Assets` ; *Restart Running Probe* (coché) : remplace un SnepEyeTracker déjà ouvert au lieu de le réutiliser |
+| Launcher | SnepEyeLauncher | Exe Path | chemin complet d'`SnepEyeTracker.exe`, ou laisse vide si le dossier `SnepEye` est à côté de `Assets` ; *Restart Running Tracker* (coché) : remplace un SnepEyeTracker déjà ouvert au lieu de le réutiliser |
 | Screens | SnepEyeScreens | Passthrough / Rig / Pointer | Passthrough (Rig), SnepEyeHeadRig (Rig), SnepEyePointer (Pointer) |
 | | | Screen Shader | `SnepEyeScreen.shader` |
 | Keyboard | SnepEyeKeyboard | Passthrough, Key Shader | Passthrough (Rig), `SnepEyeFlat.shader` |
@@ -99,7 +99,7 @@ Puis : **supprime la Main Camera**, et ajoute `SnepEyeComposite.shader`, `SnepEy
 - **Canvas** : inutile. Il n'y a aucun Canvas à créer : tous les menus (barre de tâches, réglages, clavier, appareils Bluetooth, étalonnage des yeux) sont fabriqués par le code en « World Space » et branchés au laser tout seuls. Un Canvas de ton ancien montage ne sert à rien : supprime-le.
 - **EventSystem** : créé automatiquement par le pointeur. Supprime le tien (ou garde-le, ça ne gêne pas).
 - **Main Camera** : supprime-la. Le passthrough crée une caméra par oeil.
-- **SnepEyeFloatingMenu, SnepEyeScreenPanel, SnepEyeBle, SnepEyeDeviceMenus, SnepEyeEyeTracker, SnepEyeEyeCalibration** : ajoutés automatiquement quand il le faut (ou obsolètes). Ne les ajoute pas.
+- **SnepEyeFloatingMenu, SnepEyeScreenPanel, SnepEyeBle, SnepEyeDeviceMenus, SnepEyeEyeTracking, SnepEyeEyeCalibration** : ajoutés automatiquement quand il le faut (ou obsolètes). Ne les ajoute pas.
 - Fichiers d'anciennes versions, supprimés du dépôt : `SnepEyeWindowPanel.cs`, `SnepEyeWidgetMenus.cs`, `SnepEyeStore.cs`, `SnepEyeCalibApp.cs`, `SnepEyeCalibWidgets.cs` et `SnepEyeStereoRig.cs`. S'il en reste dans ton projet Unity, supprime-les avec leur `.meta` (la calibration de la caméra se fait maintenant dans `SnepEye.exe`). Idem pour toute copie « ...1.cs » ou « ... (1).cs » (erreur *already contains a definition*).
 - **uWindowCapture** : plus utilisé, supprime-le.
 
@@ -108,7 +108,7 @@ Puis : **supprime la Main Camera**, et ajoute `SnepEyeComposite.shader`, `SnepEy
 ## 5. Lancer
 
 1. Unity : **Play**. Le Launcher démarre `SnepEyeTracker.exe` (rien à faire), les caméras d'oeil du casque apparaissent, la barre de tâches se pose sous les écrans.
-   Dans la Console, les lignes `[probe] ...` sont celles de SnepEyeTracker (journal complet : `SnepEyeTracker.log` à côté de l'exe).
+   Dans la Console, les lignes `[tracker] ...` sont celles de SnepEyeTracker (journal complet : `SnepEyeTracker.log` à côté de l'exe).
 2. Fenêtre *Game* en **2880 x 1440** (*Free Aspect > +* ). Sur le casque (build) : crée un build Windows et lance-le avec  
    `-monitor 2 -screen-fullscreen 1 -screen-width 2880 -screen-height 1440` (2 = numéro de l'écran du casque). `SnepEyeDisplayStarter` place la fenêtre tout seul et l'exclut des captures d'écran.
    *Player > Fullscreen Mode = Windowed*, *Run In Background* coché.
@@ -177,7 +177,7 @@ Les menus sont **fixes dans la pièce** (seul le dock te suit, aux pieds, et le 
 ## 7. Télécommande gyroscopique Bluetooth
 1. Flashe `firmware/snepeye_remote/snepeye_remote.ino` sur l'ESP32-C3 (câblage et broches : en-tête du fichier). Pas de WiFi, pas de mot de passe.
 2. Active le Bluetooth du PC. **Ne l'appaire pas** dans les paramètres Windows. Si « SnepEye-Remote » (ou « AR6DoF-Remote » si le firmware n'est pas reflashé) y apparaît déjà (essais précédents), **supprime-le** de la liste.
-3. Le Bluetooth passe par SnepEyeTracker : il cherche « SnepEye-Remote » (ou « AR6DoF-Remote » si le firmware n'est pas reflashé), se connecte, se reconnecte. Console : `[probe] [ble] telecommande connectee`.
+3. Le Bluetooth passe par SnepEyeTracker : il cherche « SnepEye-Remote » (ou « AR6DoF-Remote » si le firmware n'est pas reflashé), se connecte, se reconnecte. Console : `[tracker] [ble] telecommande connectee`.
 4. Réglages > *Appareils* > *Telecommande* : *Calibrer 1/2* (compte à rebours de 3 s pour avoir le temps de poser la manette) (à plat, immobile) puis *2/2* (pointe relevée de ~30°, immobile). Une seule fois.
 5. Recentrer : maintenir les 2 boutons 0,6 s en pointant devant toi. Bouton gauche = clic gauche, bouton droit = clic droit.
 6. **Latence et stabilité** (composant `SnepEyeRemote`) : le filtre tourne à chaque paquet (125 Hz) avec l'horloge du capteur. *Filter Min Cutoff Hz* (2) : plus bas = plus stable à l'arrêt. *Filter Beta* (0,15) : plus haut = moins de retard en mouvement. *Predict Ms* (10) : avance le laser de ce temps pour compenser le Bluetooth et l'affichage ; monte-le si le laser traîne, baisse-le s'il dépasse la cible. Dans `SnepEyePointer`, *Extra Smoothing* reste décoché (il ajouterait du retard).
@@ -224,7 +224,7 @@ Le bouton **+** de la barre crée un menu lié à un appareil (SnepEyeTracker do
 3. **Etalonner (9 points)** : garde la tête immobile et suis des yeux le point noir au centre de la cible (orange = attends, vert = mesure). A la fin : l'erreur en degrés
    (bon : moins de 1,5) et un point vert qui suit ton regard. Enregistré dans `snepeye_eye_cal.txt` ; à refaire si le casque bouge sur ta tête.
 4. **Recentrer** : regarde droit devant et clique.
-5. Pour tes animations : `SnepEyeEyeTracker.Instance.Gaze` à chaque image : `yaw` / `pitch` (degrés, 0 = droit devant, yaw > 0 vers la droite, pitch > 0 vers le haut, par rapport à la tête),
+5. Pour tes animations : `SnepEyeEyeTracking.Instance.Gaze` à chaque image : `yaw` / `pitch` (degrés, 0 = droit devant, yaw > 0 vers la droite, pitch > 0 vers le haut, par rapport à la tête),
    `yawL/pitchL/yawR/pitchR`, `blinkL/blinkR`, `openL/openR` (0 fermé, 1 ouvert), `valid`, `calibrated`. `GazeDirectionLocal` = direction du regard dans le repère de la tête.
 6. Réglages de détection et de lissage : `snepeye_eye.txt` à côté de l'exe.
 
@@ -237,7 +237,7 @@ Même principe que les yeux : **désactivé par défaut**, une seule caméra (in
    - **Modèle IA** : place un modèle ONNX Babble sous le nom `babble_model.onnx` à côté de `SnepEyeTracker.exe` (il n'est pas fourni : licence non commerciale de Project Babble). 45 paramètres ARKit / VRChat. Étalonnage : *1 - Visage neutre*, puis *2 - Toutes les expressions (8 s)*. Si l'image de l'aperçu n'a pas le menton en bas, règle `rotate` (0, 90, 180, 270) et `flip` dans `snepeye_mouth.txt`.
    - **Détection classique** (sans modèle) : cavité sombre de la bouche, 4 poses d'étalonnage (neutre, grande ouverture, sourire large, bouche serrée).
 3. **Aperçu** (bouton *Voir l'apercu*) : la caméra ne tourne que pendant l'aperçu si le suivi n'était pas activé ; en quittant la page, tout est remis comme avant.
-4. Pour tes animations : `SnepEyeMouthTracker.Instance.GetShapes(tableau45)` (indices et noms dans `SnepEyeMouthShapes`, valeurs 0..1, « Left / Right » = côtés de la personne). Avec la détection classique, les paramètres principaux sont déduits (ouverture, sourire, moue, mâchoire). `Mouth` garde `jawOpen`, `wide`, `side` pour l'ancien usage.
+4. Pour tes animations : `SnepEyeMouthTracking.Instance.GetShapes(tableau45)` (indices et noms dans `SnepEyeMouthShapes`, valeurs 0..1, « Left / Right » = côtés de la personne). Avec la détection classique, les paramètres principaux sont déduits (ouverture, sourire, moue, mâchoire). `Mouth` garde `jawOpen`, `wide`, `side` pour l'ancien usage.
 5. Ports UDP locaux : 9886 données (paquet `MTH1` 36 octets en classique, `MTH2` 196 octets avec le modèle), 9887 commandes (`MOUTH 1|0`, `MCAL neutral|open|wide|narrow|range`, `MCAL_CLEAR`), 9888 évènements. Réglages : `snepeye_mouth.txt` (`dark_ratio`, `min_area`, `max_area`, `smooth`, `reactivity`, `roi`, `fourcc`, `model`, `rotate`, `flip`).
 6. **Écrans du costume** (page *Bouche* > carte *Ecrans du costume*) : Unity dessine la bouche (lèvres, intérieur, dents, langue) sur des **moniteurs supplémentaires** branchés au PC (écran 0 = celui du casque ; les autres comme dans les paramètres d'affichage de Windows, **à brancher avant de lancer l'application**).
    - *Face : 1 ecran* (toute la bouche) ou *Cotes : 2 ecrans* (A = côté gauche du costume, B = côté droit, chacun une moitié de la bouche).
@@ -266,9 +266,9 @@ Ces deux applications s'ouvrent depuis **Apps** (aucun nouveau réglage de scèn
 | Symptôme | Cause / remède |
 |---|---|
 | Unity **plante au Play** (quelques instants après l'apparition des menus) | API graphique ≠ Direct3D11 : voir étape 2. Si ça persiste, ouvre `%LOCALAPPDATA%\Unity\Editor\Editor-prev.log` et cherche la ligne `Crash!!!` : le nom du module juste dessous (ex. `SnepEyeScreen.dll`) indique le coupable. |
-| *port UDP 9876 / 9878 ... Une seule utilisation de chaque adresse* | Un ancien `SnepEyeTracker.exe` ou un Unity planté tourne encore. Version actuelle : le Launcher arrête tout seul l'ancien exe au Play (case *Restart Running Probe*) et l'exe s'arrête de lui-même quand Unity se ferme. Si ça persiste : Gestionnaire des tâches, termine `SnepEyeTracker.exe`, `Unity.exe`, `Unity Bug Reporter` ; vérifie aussi qu'il n'y a pas deux SnepEyeReceiver / SnepEyeRemote dans la scène. Diagnostic : `netstat -ano \| findstr "9876 9878"` donne le numéro du processus qui tient le port. |
+| *port UDP 9876 / 9878 ... Une seule utilisation de chaque adresse* | Un ancien `SnepEyeTracker.exe` ou un Unity planté tourne encore. Version actuelle : le Launcher arrête tout seul l'ancien exe au Play (case *Restart Running Tracker*) et l'exe s'arrête de lui-même quand Unity se ferme. Si ça persiste : Gestionnaire des tâches, termine `SnepEyeTracker.exe`, `Unity.exe`, `Unity Bug Reporter` ; vérifie aussi qu'il n'y a pas deux SnepEyeReceiver / SnepEyeRemote dans la scène. Diagnostic : `netstat -ano \| findstr "9876 9878"` donne le numéro du processus qui tient le port. |
 | *Can't add script component ... because the script class cannot be found* | une **erreur de compilation** ailleurs bloque tous les scripts : regarde la Console (rouge). Cause fréquente : un fichier en double (`SnepEyeXxx1.cs`) : supprime-le. |
-| *Aucun paquet reçu* (StatusHud) | SnepEyeTracker ne tourne pas ou `t` pas pressé / tracking pas démarré. Regarde `[probe]` dans la Console. |
+| *Aucun paquet reçu* (StatusHud) | SnepEyeTracker ne tourne pas ou `t` pas pressé / tracking pas démarré. Regarde `[tracker]` dans la Console. |
 | `SnepEyeTracker.exe introuvable` | renseigne *Exe Path* du Launcher, ou place `SnepEye` à côté de `Assets`. |
 | *ABSENTE : lance l'exe une fois à la main* | fais l'étape 3. |
 | Écran noir, passthrough sans image | *Partager l'image = 1* dans SnepEyeTracker ; `camera_model.json` renseigné ; shaders ajoutés. |

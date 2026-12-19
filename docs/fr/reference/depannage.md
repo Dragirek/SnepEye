@@ -10,7 +10,7 @@ Le **Journal** (messages d'`SnepEyeTracker`) a sa propre page. La page **Suivi**
 ## Application de contrôle : noms de ports, calibration, Actualiser
 Les ports série portent le nom que Windows leur donne (Gestionnaire de périphériques), par exemple *Silicon Labs CP210x USB to UART Bridge (COM3)* ; l'USB natif d'un ESP32 (C3, S3...) est annoncé *ESP32 (USB natif) (COM5)*. Le nom USB de l'ESP32-C3 lui-même n'est pas modifiable (son USB est fixe), d'où ce repérage par l'identifiant Espressif. La configuration garde toujours l'identifiant `COMn`. Windows n'est interrogé qu'au démarrage et sur *Actualiser* : aucun coût en fonctionnement. Chaque liste de caméras (caméra gauche et droite, yeux, bouche) et de ports a son bouton *Actualiser*. La **calibration de la caméra** se fait dans la page **Calibration** (le dossier des calibrations RTAB-Map et la base réelle restent dans la page Caméra) ; le pilote caméra (MSMF/DirectShow) et le lecteur direct sont dans **Avancé**. La calibration du montage de l'IMU demande 3 s avant chaque pose.
 
-## Unity : chemin de la sonde
+## Unity : chemin de SnepEyeTracker
 Renseigner une fois *Launcher > Exe Path* (ou laisser `SnepEye` à côté du projet) suffit : le chemin est retenu, et *SnepEye > Vérifier l'installation* utilise ce même chemin pour chercher `camera_model.json` et `SnepEyeScreen.dll`. Maintenir une icône du dock 1 s fait apparaître l'écran près de toi.
 
 ## Page Aide de `SnepEye.exe`
