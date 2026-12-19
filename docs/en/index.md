@@ -1,6 +1,6 @@
 [← README](../../README.md) · [Français](../fr/index.md)
 
-# AR6DoF documentation (English)
+# SnepEye documentation (English)
 
 Pick what you want to do. Each page is short and standalone.
 
@@ -31,4 +31,4 @@ Optional features cost **nothing** while they are switched off. The control app 
 - Still stuck: open an *Issue* on the repository and attach the **Journal** (log) page text from `SnepEye.exe`.
 
 ## How it fits together
-`SnepEye.exe` configures and launches `ar6dof_probe.exe` (camera + IMU + 6DoF tracking). Unity receives the pose and the image and shows everything in the headset.
+`SnepEye.exe` configures and launches `SnepEyeTracker.exe` (camera + IMU + 6DoF tracking). Unity receives the pose and the image and shows everything in the headset.

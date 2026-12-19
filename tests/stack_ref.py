@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reference of Ar6dofStack.cs (accumulation of several camera frames before the scan or a photo): align by translation (coarse search on a 1/4 image,
+"""Reference of SnepEyeStack.cs (accumulation of several camera frames before the scan or a photo): align by translation (coarse search on a 1/4 image,
 fine search + sub-pixel parabola on the full image), reject frames that do not match, then shift-and-add into a grid 's' times finer.
 Run: python3 tests/stack_ref.py"""
 import numpy as np

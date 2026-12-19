@@ -1,8 +1,9 @@
 #pragma once
-// Calibration stéréo : format NATIF (ar6dof_calib.yml, fait par calib_session.h) ou importé de RTAB-Map (*_left.yaml, *_right.yaml,
+// Calibration stéréo : format NATIF (snepeye_calib.yml, fait par calib_session.h) ou importé de RTAB-Map (*_left.yaml, *_right.yaml,
 // *_pose.yaml). Ce fichier charge, convertit, met à l'échelle, rectifie et contrôle.
 // Pour supporter un autre format plus tard (Kalibr, etc.), il suffit d'ajouter
 // une fonction qui remplit StereoCalib.
+#include "legacy_names.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -20,7 +21,7 @@ struct StereoCalib {
   cv::Mat K1, D1, K2, D2;  // intrinsèques / distorsion gauche et droite (64F)
   cv::Mat R, T;            // transformation caméra gauche -> droite (OpenCV stereoCalibrate)
   std::string files;
-  // Renseignés par la calibration maison (ar6dof_calib.yml) ; valeurs « inconnu » pour un import RTAB-Map.
+  // Renseignés par la calibration maison (snepeye_calib.yml) ; valeurs « inconnu » pour un import RTAB-Map.
   std::string source = "rtabmap";   // "ar6dof" ou "rtabmap"
   std::string model;                // modèle de distorsion retenu (texte)
   std::string created;              // date de la calibration
@@ -135,10 +136,10 @@ inline bool LoadRtabmapStereo(const std::string& dir, StereoCalib& out, std::str
   return true;
 }
 
-// ---- Format natif : ar6dof_calib.yml (OpenCV FileStorage) --------------------------------------------------------------------------
+// ---- Format natif : snepeye_calib.yml (OpenCV FileStorage) --------------------------------------------------------------------------
 // Une seule fichier, avec la résolution/cadence du mode caméra, le modèle de distorsion et les mesures de qualité. Les matrices sont
 // celles d'OpenCV (stereoCalibrate : x_droite = R * x_gauche + T, T en mètres).
-inline const char* NativeCalibName() { return "ar6dof_calib.yml"; }
+inline const char* NativeCalibName() { return "snepeye_calib.yml"; }
 
 inline bool SaveNativeCalib(const StereoCalib& c, const std::string& path, std::string& err) {
   try {
@@ -173,7 +174,7 @@ inline bool LoadNativeCalib(const std::string& path, StereoCalib& out, std::stri
     if (!fs.isOpened()) { err = "impossible de lire " + path; return false; }
     std::string fmt;
     fs["format"] >> fmt;
-    if (fmt != "ar6dof_stereo_calib") { err = "ce n'est pas une calibration AR6DoF : " + path; return false; }
+    if (fmt != "ar6dof_stereo_calib") { err = "ce n'est pas une calibration SnepEye : " + path; return false; }
     StereoCalib c;
     c.size = cv::Size((int)fs["image_width"], (int)fs["image_height"]);
     fs["K1"] >> c.K1; fs["D1"] >> c.D1; fs["K2"] >> c.K2; fs["D2"] >> c.D2; fs["R"] >> c.R; fs["T"] >> c.T;
@@ -184,7 +185,7 @@ inline bool LoadNativeCalib(const std::string& path, StereoCalib& out, std::stri
     if (c.D2.total() > 0) c.D2 = c.D2.reshape(1, 1).clone();
     if (c.size.width <= 0 || c.size.height <= 0 || c.K1.rows != 3 || c.K1.cols != 3 || c.K2.rows != 3 || c.K2.cols != 3 ||
         c.D1.empty() || c.D2.empty() || c.R.rows != 3 || c.R.cols != 3 || c.T.rows != 3 || c.T.cols != 1) {
-      err = "calibration AR6DoF incomplete ou illisible : " + path;
+      err = "calibration SnepEye incomplete ou illisible : " + path;
       return false;
     }
     fs["source"] >> c.source; fs["model"] >> c.model; fs["created"] >> c.created;
@@ -213,11 +214,12 @@ inline cv::Mat ScaleK(const cv::Mat& K, double sx, double sy) {
   return k;
 }
 
-// Charge la calibration d'un dossier : le fichier natif ar6dof_calib.yml s'il existe, sinon les fichiers RTAB-Map. Si le natif est
+// Charge la calibration d'un dossier : le fichier natif snepeye_calib.yml s'il existe, sinon les fichiers RTAB-Map. Si le natif est
 // illisible mais que RTAB-Map est là, on retombe dessus (et on le dit dans 'files').
 inline bool LoadCalibAuto(const std::string& dir, StereoCalib& out, std::string& err) {
   namespace fs = std::filesystem;
   std::error_code ec;
+  legacy::MigrateDir(dir);   // ancien nom du fichier (ar6dof_calib.yml) -> snepeye_calib.yml
   fs::path nat = fs::path(dir) / NativeCalibName();
   if (fs::exists(nat, ec)) {
     std::string e1;
@@ -238,7 +240,7 @@ inline bool ConvertRtabmapToNative(const std::string& dir, StereoCalib& out, std
   std::error_code ec;
   std::filesystem::path nat = std::filesystem::path(dir) / NativeCalibName();
   if (std::filesystem::exists(nat, ec)) {
-    std::filesystem::path prev = std::filesystem::path(dir) / "ar6dof_calib.prev.yml";
+    std::filesystem::path prev = std::filesystem::path(dir) / "snepeye_calib.prev.yml";
     std::filesystem::remove(prev, ec);
     std::filesystem::copy_file(nat, prev, ec);
   }
@@ -348,7 +350,7 @@ struct ZoomStore {
       {
         cv::FileStorage fs(tmp, cv::FileStorage::WRITE);
         if (!fs.isOpened()) return false;
-        fs << "format" << "ar6dof_mode_zoom" << "calib_id" << calibId << "modes" << "[";
+        fs << "format" << "snepeye_mode_zoom" << "calib_id" << calibId << "modes" << "[";
         for (const auto& z : e) fs << "{" << "key" << z.key << "zoom" << z.zoom << "samples" << z.samples << "source" << z.source << "}";
         fs << "]";
       }

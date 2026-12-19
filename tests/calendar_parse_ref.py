@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reference of the AR6DoF calendar parser (Ar6dofCalParser.cs): reads the text lines found by OCR on a poster or a convention booklet
+"""Reference of the SnepEye calendar parser (SnepEyeCalParser.cs): reads the text lines found by OCR on a poster or a convention booklet
 and extracts events (title, start, duration). The C# version is a line-by-line port of this file; the tests below check the heuristics.
 Run: python3 tests/calendar_parse_ref.py"""
 import re, datetime as dt

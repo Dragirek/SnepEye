@@ -8,7 +8,7 @@ You do **not** compile anything on your PC. GitHub builds the Windows programs f
 flowchart LR
     A[GitHub repository] --> B[Actions tab]
     B --> C[Latest green build]
-    C --> D[Artifact ar6dof-probe-win64]
+    C --> D[Artifact SnepEye]
     D --> E[Unzip]
     E --> F[Run SnepEye.exe]
 ```
@@ -34,16 +34,16 @@ A build starts on its own when `src/`, `CMakeLists.txt`, `vcpkg.json` or `calibr
 ## Step 5: download
 1. Click the green row to open the build.
 2. **Scroll to the very bottom** of the page: **Artifacts** section.
-3. Click **ar6dof-probe-win64**: a `.zip` file downloads.
+3. Click **SnepEye**: a `.zip` file downloads.
 
 GitHub **deletes artifacts after 90 days** (default): start a new build if the download is gone.
 
 ## Step 6: unzip and run
-1. **Right-click the zip > Extract All...** into a simple folder such as `C:\AR6DoF`. Do not run the program from inside the zip.
+1. **Right-click the zip > Extract All...** into a simple folder such as `C:\SnepEye`. Do not run the program from inside the zip.
 2. If Windows blocked the file: right-click the zip **before** extracting > *Properties* > tick **Unblock** > OK.
 3. Double-click **`SnepEye.exe`**. Windows may show *"Windows protected your PC"* (the program is not signed): click **More info**, then **Run anyway**.
 
-The folder holds `SnepEye.exe` (control window), `ar6dof_probe.exe` (tracking engine), `ar6dof_audio.exe` (audio), `ar6dof_screen.dll` (screen capture for Unity) and `calibration/`. **Keep them together.**
+The **SnepEye** folder holds `SnepEye.exe` (the only thing to open: control window), `SnepEyeTracker.exe` (tracking engine, started by SnepEye.exe), `SnepEyeAudio.exe` (audio, started by Unity), the OpenCV `.dll` files, `calibration/` and `Unity-plugin/SnepEyeScreen.dll` (screen capture for Unity, copied into the project automatically). **Keep the whole folder together.** For Unity, put this `SnepEye` folder **next to** `Assets` (not inside it).
 
 ## Step 7: first setup in SnepEye.exe
 1. **Language**: list at the bottom right.
@@ -56,7 +56,7 @@ The folder holds `SnepEye.exe` (control window), `ar6dof_probe.exe` (tracking en
 Eye tracking, mouth and audio are **off by default**: leave the boxes unticked if you do not have the hardware.
 
 ## Step 8: Unity
-Follow [unity/README_UNITY.md](../../unity/README_UNITY.md) (French): copy the `Assets/AR6DoF` folder, menu *AR6DoF > Creer la scene complete*.
+Follow [unity/README_UNITY.md](../../unity/README_UNITY.md) (French): copy the `Assets/SnepEye` folder, menu *SnepEye > Creer la scene complete*.
 
 ## It does not work?
 - **No Actions tab:** you may not be on the GitHub repository, or Actions are disabled in *Settings > Actions* (forked repository).

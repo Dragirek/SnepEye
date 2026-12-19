@@ -1,7 +1,7 @@
 #pragma once
-// Melangeur portable d'ar6dof_audio : voix (micro -> effets), soundboard polyphonique, musique, volumes, mutes, niveaux.
+// Melangeur portable de SnepEyeAudio : voix (micro -> effets), soundboard polyphonique, musique, volumes, mutes, niveaux.
 // Aucune API Windows ici : tout est teste sous Linux (tests/audio_engine_test.cpp). La partie Windows (WASAPI, Media Foundation, UDP)
-// est dans ar6dof_audio.cpp.
+// est dans snepeye_audio.cpp.
 #include <atomic>
 #include <cstdlib>
 #include <map>

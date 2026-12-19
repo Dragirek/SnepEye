@@ -172,7 +172,7 @@ inline std::vector<std::string> ListComPorts() {
 
 // Un port COM avec le nom que Windows lui donne (Gestionnaire de peripheriques), au lieu d'un simple « COM5 ».
 struct ComPortInfo {
-  std::string id;      // « COM5 » : ce qui est enregistre dans la configuration et donne a ar6dof_probe
+  std::string id;      // « COM5 » : ce qui est enregistre dans la configuration et donne a SnepEyeTracker
   std::string label;   // « ESP32 / USB natif (COM5) », « Silicon Labs CP210x USB to UART Bridge (COM3) »...
 };
 

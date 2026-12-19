@@ -2,8 +2,8 @@
 
 # Caméras supplémentaires : vision nocturne, thermique, miroir
 
-*Réglages > Image > Caméras* (sous-menus **Source / Image / Type / LED IR**, une caméra choisie en haut ; tout s'applique tout de suite et s'enregistre dans `ar6dof_cameras.json`, dans le même dossier de données d'Unity que `ar6dof_passthrough_v2.json`). Par défaut il n'y a **aucune caméra** : il n'y a donc ni bouton ni calcul en plus.
-- **Le suivi reste toujours sur la caméra normale** (celle d'`ar6dof_probe`). Une caméra supplémentaire ne change que l'image affichée.
+*Réglages > Image > Caméras* (sous-menus **Source / Image / Type / LED IR**, une caméra choisie en haut ; tout s'applique tout de suite et s'enregistre dans `snepeye_cameras.json`, dans le même dossier de données d'Unity que `snepeye_passthrough_v2.json`). Par défaut il n'y a **aucune caméra** : il n'y a donc ni bouton ni calcul en plus.
+- **Le suivi reste toujours sur la caméra normale** (celle d'`SnepEyeTracker`). Une caméra supplémentaire ne change que l'image affichée.
 - **Source** : une caméra **USB** (liste des périphériques, résolution, images par seconde) ou un **flux réseau MJPEG** (ESP32-CAM, caméra IP : `http://adresse:port/flux`, identifiant possible dans l'adresse ; le RTSP n'est pas géré). Une seule image sert aux deux yeux (**faux stéréo**, sans relief) ; une image à deux vues (côte à côte ou haut / bas) donne un vrai stéréo.
 - **Image** : champ de la caméra (sans calibration, on pose l'image d'après son champ horizontal), **IPD de cette caméra** (s'ajoute à l'IPD logiciel), décalage vertical, délai pour la reprojection, rotation, miroirs.
 - **Type** : *Vision nocturne* (gain, luminosité, teinte verte / blanche / couleurs d'origine), *Thermique* (4 palettes : chaud = blanc, chaud = noir, fer, arc-en-ciel ; contraste et niveau) ou *Autre* (image telle quelle, pour l'application Miroir). L'effet est calculé par la carte graphique dans le shader de composition.

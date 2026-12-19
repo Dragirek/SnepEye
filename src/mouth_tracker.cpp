@@ -76,7 +76,7 @@ struct Tunables {
 };
 
 const char* kDefaultTunables =
-    "# Reglages du mouth tracking (ar6dof_probe relit ce fichier au demarrage ; supprime-le pour revenir aux valeurs par defaut)\n"
+    "# Reglages du mouth tracking (SnepEyeTracker relit ce fichier au demarrage ; supprime-le pour revenir aux valeurs par defaut)\n"
     "dark_ratio=0.45   # cavite = pixels plus sombres que ce rapport x luminosite de la peau : monte si l'interieur de la bouche est mal detecte\n"
     "min_area=0.0015   # aire mini de la cavite (part de l'image)\n"
     "max_area=0.45     # aire maxi\n"
@@ -185,7 +185,7 @@ class Tracker {
 
   bool Begin() {
     if (opt_.cam < 0) { log_("[bouche] aucune camera de bouche configuree"); return false; }
-    tun_ = LoadTunables(opt_.dataDir + "\\ar6dof_mouth.txt", log_);
+    tun_ = LoadTunables(opt_.dataDir + "\\snepeye_mouth.txt", log_);
     fx_.minCutoff = fw_.minCutoff = fs_.minCutoff = fv_.minCutoff = tun_.smooth;
     fx_.beta = fw_.beta = fs_.beta = fv_.beta = tun_.reactivity;
     for (auto& f : mlF_) { f.minCutoff = tun_.smooth; f.beta = tun_.reactivity; }
@@ -197,7 +197,7 @@ class Tracker {
       if (!mlWanted_ && tun_.model != "auto") log_("[bouche] modele IA introuvable : " + modelPath_ + " (detection classique)");
     }
 #else
-    if (tun_.model != "none") log_("[bouche] cet ar6dof_probe a ete compile sans le module IA d'OpenCV : detection classique");
+    if (tun_.model != "none") log_("[bouche] cet SnepEyeTracker a ete compile sans le module IA d'OpenCV : detection classique");
 #endif
     LoadCalibration();
     for (auto& f : faceF_) { f.minCutoff = tun_.smooth; f.beta = tun_.reactivity; }
@@ -283,7 +283,7 @@ class Tracker {
   // ------------------------------------------------ caméra
   bool OpenCamera(bool verbose) {
     const int api = opt_.backend == 0 ? cv::CAP_MSMF : cv::CAP_DSHOW;
-    const bool req = opt_.reqW > 0 && opt_.reqH > 0;     // mode choisi dans la page Bouche ; sinon les reglages de ar6dof_mouth.txt
+    const bool req = opt_.reqW > 0 && opt_.reqH > 0;     // mode choisi dans la page Bouche ; sinon les reglages de snepeye_mouth.txt
     const int fps = req ? opt_.reqFps : (tun_.camFps < 0 ? std::max(30, opt_.fps) : tun_.camFps);
     std::string got;
     const bool ok = camopen::OpenBest(cap_, opt_.cam, api, req ? opt_.reqFourcc : tun_.fourcc, req ? opt_.reqW : tun_.camW, req ? opt_.reqH : tun_.camH, fps, log_,
@@ -361,7 +361,7 @@ class Tracker {
     return fmodel_.valid && fex_.HasRef();
   }
 
-  std::string FacePath() const { return opt_.dataDir + "\\ar6dof_face_model.txt"; }
+  std::string FacePath() const { return opt_.dataDir + "\\snepeye_face_model.txt"; }
 
   void LoadFaceModel() {
     std::ifstream f(FacePath(), std::ios::binary);
@@ -369,7 +369,7 @@ class Tracker {
     const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     facemodel::Model m;
     if (!m.Parse(text, facefeat::kN, mouth::kAll) || m.ref.size() != (size_t)facefeat::kPix) {
-      log_("[bouche] ar6dof_face_model.txt illisible ou d'une autre version : refais la seance d'apprentissage");
+      log_("[bouche] snepeye_face_model.txt illisible ou d'une autre version : refais la seance d'apprentissage");
       return;
     }
     int n = 0;
@@ -688,7 +688,7 @@ class Tracker {
   }
 
   // ------------------------------------------------ étalonnage sauvegardé
-  std::string CalPath() const { return opt_.dataDir + "\\ar6dof_mouth_cal.txt"; }
+  std::string CalPath() const { return opt_.dataDir + "\\snepeye_mouth_cal.txt"; }
 
   void LoadCalibration() {
     std::ifstream f(CalPath());
@@ -847,7 +847,7 @@ class Tracker {
       if (ph == 5) { BeginPhase(5); log_("[bouche] etalonnage : dans 1 s, fais toutes les expressions (bouche grande ouverte, sourire, moue, langue, joues...) pendant 8 s"); }
       else if (ph) { BeginPhase(ph); log_(mlWanted_ ? "[bouche] etalonnage : visage neutre dans 1 s, tiens-le 1,5 s" : "[bouche] etalonnage : prends l'expression dans 1 s et garde-la 1,5 s"); }
     } else if (c == "FACE_SESSION" && w.size() >= 2) {
-      if (!faceWanted_) { log_("[bouche] la seance d'apprentissage du visage est desactivee (modele Babble present, ou face=off dans ar6dof_mouth.txt)"); return; }
+      if (!faceWanted_) { log_("[bouche] la seance d'apprentissage du visage est desactivee (modele Babble present, ou face=off dans snepeye_mouth.txt)"); return; }
       if (w[1] == "0") {
         std::lock_guard<std::mutex> l(fmu_);
         fses_.Cancel();

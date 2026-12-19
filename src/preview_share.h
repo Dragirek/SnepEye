@@ -1,5 +1,5 @@
 #pragma once
-// Aperçu des caméras pour l'application et pour Unity : mémoire partagée "Local\ar6dof_preview" (800x300 BGRA, même protocole
+// Aperçu des caméras pour l'application et pour Unity : mémoire partagée "Local\snepeye_preview" (800x300 BGRA, même protocole
 // que l'image du passthrough, voir frame_share_core.h). RIEN n'est calculé ni copié tant que personne n'a demandé l'aperçu :
 // le client envoie "PV <source>" (UDP 9877) au moins une fois par seconde ; sans nouvelle demande pendant 3 s, l'aperçu s'arrête seul.
 #include <windows.h>
@@ -80,7 +80,7 @@ class Writer {
     if (base_) return true;
     const size_t total = fshare::TotalBytes(kW, kH, 4);
     map_ = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, (DWORD)((unsigned long long)total >> 32), (DWORD)(total & 0xFFFFFFFFu),
-                              "Local\\ar6dof_preview");
+                              "Local\\snepeye_preview");
     if (!map_) return false;
     base_ = static_cast<uint8_t*>(MapViewOfFile(map_, FILE_MAP_ALL_ACCESS, 0, 0, 0));
     if (!base_) { Close(); return false; }

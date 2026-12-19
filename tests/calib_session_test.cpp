@@ -289,7 +289,7 @@ static void TestNativeFile() {
   CHECK(r.ok, "calcul : %s", r.err.c_str());
   if (!r.ok) return;
   std::string err;
-  const std::string path = "/tmp/ar6dof_calib_test.yml";
+  const std::string path = "/tmp/snepeye_calib_test.yml";
   CHECK(SaveNativeCalib(r.calib, path, err), "ecriture : %s", err.c_str());
   StereoCalib c2;
   CHECK(LoadNativeCalib(path, c2, err), "lecture : %s", err.c_str());

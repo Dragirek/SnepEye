@@ -47,7 +47,7 @@ Le calcul dure en général **10 à 60 secondes** ; ne ferme pas la page. Le ré
 - Une **note sur 100** : 85 et plus excellente, 70 et plus bonne, 50 et plus moyenne (à refaire si possible), en dessous mauvaise (à refaire).
 - Des **avertissements en clair** (image pas assez couverte, mire pas plane, caméras inversées...).
 
-Clique **Enregistrer et appliquer** (l'ancien fichier est gardé en `ar6dof_calib.prev.yml`). Si la note est mauvaise : **Refaire la calibration** en suivant les avertissements.
+Clique **Enregistrer et appliquer** (l'ancien fichier est gardé en `snepeye_calib.prev.yml`). Si la note est mauvaise : **Refaire la calibration** en suivant les avertissements.
 
 ## Étape 4 : vérifier l'échelle à la règle (recommandé)
 1. Clique **Vérifier l'échelle avec une règle**.

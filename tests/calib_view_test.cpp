@@ -1,4 +1,4 @@
-// Test de calib_view.h (page Calibration d'ar6dof_app) : lecture des fichiers d'etat ecrits par la sonde, projection de la mire, geometrie de l'apercu.
+// Test de calib_view.h (page Calibration de snepeye_app) : lecture des fichiers d'etat ecrits par la sonde, projection de la mire, geometrie de l'apercu.
 // Les JSON viennent du VRAI moteur (calib_session.h), pas d'un exemple ecrit a la main.
 #include <cstdio>
 #include <fstream>
@@ -69,7 +69,7 @@ int main(int argc, char** argv) {
 
   // 4) calib_info.json
   Info in;
-  CHECK(ParseInfo("{\"source\":\"ar6dof\",\"model\":\"rational\",\"calibW\":800,\"calibH\":600,\"runW\":400,\"runH\":300,\"scale\":0.5000,\"mismatch\":true,\"baselineMm\":60.2000,"
+  CHECK(ParseInfo("{\"source\":\"snepeye\",\"model\":\"rational\",\"calibW\":800,\"calibH\":600,\"runW\":400,\"runH\":300,\"scale\":0.5000,\"mismatch\":true,\"baselineMm\":60.2000,"
                   "\"rms\":0.2,\"epi\":0.1,\"views\":17,\"fps\":60,\"runFps\":120,\"squareMm\":27.5,\"scaleCorr\":1.01,\"hfov\":100.0,\"created\":\"2026-11-05\",\"error\":\"\","
                   "\"zoom\":1.9800,\"zoomSource\":\"auto\",\"zoomAuto\":false,\"zoomConfirmed\":true,\"zoomN\":55,\"zoomMotion\":1.2,\"zoomSpread\":0.05,\"zoomResidual\":1.01}", in), "info");
   CHECK(in.calibW == 800 && in.runW == 400 && in.fps == 60 && in.runFps == 120 && in.mismatch && !in.zoomAuto && in.zoomConfirmed && std::fabs(in.zoom - 1.98) < 1e-9 && in.zoomSource == "auto",

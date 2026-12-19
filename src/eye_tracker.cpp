@@ -37,7 +37,7 @@ double NowS() {
   return duration<double>(steady_clock::now().time_since_epoch()).count();
 }
 
-// ---------------------------------------------------------------- réglages (ar6dof_eye.txt, clé=valeur)
+// ---------------------------------------------------------------- réglages (snepeye_eye.txt, clé=valeur)
 struct Tunables {
   eye::PupilConfig pupil;
   double smooth = 2.0;      // OneEuro minCutoff (Hz) : plus bas = plus stable à l'arrêt
@@ -47,7 +47,7 @@ struct Tunables {
 };
 
 const char* kDefaultTunables =
-    "# Reglages de l'eye tracking (ar6dof_probe relit ce fichier au demarrage ; supprime-le pour revenir aux valeurs par defaut)\n"
+    "# Reglages de l'eye tracking (SnepEyeTracker relit ce fichier au demarrage ; supprime-le pour revenir aux valeurs par defaut)\n"
     "# --- detection de la pupille ---\n"
     "margin=28          # gris au-dessus du point le plus sombre pour le seuil : monte si la pupille est mal remplie, baisse si l'iris est pris\n"
     "dark_pct=0.002     # part de l'image consideree comme 'la plus sombre'\n"
@@ -141,7 +141,7 @@ class Tracker {
   Tracker(const Options& o, LogFn log) : opt_(o), log_(std::move(log)) {}
 
   bool Begin() {
-    tun_ = LoadTunables(opt_.dataDir + "\\ar6dof_eye.txt", log_);
+    tun_ = LoadTunables(opt_.dataDir + "\\snepeye_eye.txt", log_);
     if (opt_.camL < 0 && opt_.camR < 0) { log_("[yeux] aucune camera d'oeil configuree"); return false; }
     int cams[2] = {opt_.camL, opt_.single ? opt_.camL : opt_.camR};   // une camera pour les deux yeux : l'oeil droit lit l'autre moitie de la meme image
     for (int i = 0; i < 2; i++) {
@@ -224,7 +224,7 @@ class Tracker {
     const int api = opt_.backend == 0 ? cv::CAP_MSMF : cv::CAP_DSHOW;
     const char* name = e.idx == 0 ? "gauche" : "droit";
     std::string got;
-    const bool req = opt_.reqW > 0 && opt_.reqH > 0;     // mode choisi dans la page Yeux ; sinon les reglages de ar6dof_eye.txt
+    const bool req = opt_.reqW > 0 && opt_.reqH > 0;     // mode choisi dans la page Yeux ; sinon les reglages de snepeye_eye.txt
     if (!camopen::OpenBest(e.cap, e.cam, api, req ? opt_.reqFourcc : tun_.fourcc, req ? opt_.reqW : tun_.camW, req ? opt_.reqH : tun_.camH,
                            req ? opt_.reqFps : tun_.camFps, log_,
                            std::string("[yeux] ") + name + " (numero " + std::to_string(e.cam) + ")", verbose, &got))
@@ -382,7 +382,7 @@ class Tracker {
   }
 
   // ------------------------------------------------ étalonnage sauvegardé
-  std::string CalPath() const { return opt_.dataDir + "\\ar6dof_eye_cal.txt"; }
+  std::string CalPath() const { return opt_.dataDir + "\\snepeye_eye_cal.txt"; }
 
   void LoadCalibration() {
     std::ifstream f(CalPath());

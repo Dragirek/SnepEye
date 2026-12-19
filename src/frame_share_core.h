@@ -1,5 +1,5 @@
 #pragma once
-// Mémoire partagée "dernière image de la caméra" : ar6dof_probe écrit, Unity lit (sans copie par socket).
+// Mémoire partagée "dernière image de la caméra" : SnepEyeTracker écrit, Unity lit (sans copie par socket).
 // Protocole sans verrou (seqlock) à 2 emplacements : le lecteur n'attend jamais l'écrivain.
 //
 // En-tête (64 octets)                      Emplacement i (i = frameId % 2), à 64 + i*slotBytes

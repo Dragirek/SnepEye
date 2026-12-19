@@ -1,5 +1,5 @@
-"""Référence du passthrough : exactement le calcul fait par le shader HLSL (Ar6dofComposite.shader),
-et l'assemblage des paramètres fait par le C# (Ar6dofPassthrough.cs). Sert à valider la géométrie.
+"""Référence du passthrough : exactement le calcul fait par le shader HLSL (SnepEyeComposite.shader),
+et l'assemblage des paramètres fait par le C# (SnepEyePassthrough.cs). Sert à valider la géométrie.
 Repères : écran de l'oeil e=(0..1, 0..1), origine en BAS à gauche, y vers le haut.
 Caméra : x droite, y bas, z avant. Pixels : origine en HAUT à gauche, centre du pixel = entier."""
 import numpy as np, math
@@ -98,7 +98,7 @@ def shade(e, U, tex_w, tex_h):
     return np.stack([ut,vt],-1), valid, suv, np.stack([us,vs],-1)
 
 
-# --- Reprojection : algèbre utilisée par le C# (Ar6dofPassthrough.cs) ---------------------------------
+# --- Reprojection : algèbre utilisée par le C# (SnepEyePassthrough.cs) ---------------------------------
 def quat_to_mat(q):
     w,x,y,z = q
     return np.array([[1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y)],

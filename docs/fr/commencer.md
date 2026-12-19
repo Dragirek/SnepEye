@@ -8,7 +8,7 @@ Tu n'as **rien à compiler** sur ton PC. GitHub compile les programmes Windows p
 flowchart LR
     A[Dépôt GitHub] --> B[Onglet Actions]
     B --> C[Dernière compilation verte]
-    C --> D[Artefact ar6dof-probe-win64]
+    C --> D[Artefact SnepEye]
     D --> E[Décompresser le zip]
     E --> F[Lancer SnepEye.exe]
 ```
@@ -34,16 +34,16 @@ La compilation démarre seule quand `src/`, `CMakeLists.txt`, `vcpkg.json` ou `c
 ## Étape 5 : télécharger
 1. Clique sur la ligne verte pour ouvrir la compilation.
 2. **Descends tout en bas** de la page : section **Artifacts**.
-3. Clique sur **ar6dof-probe-win64** : un fichier `.zip` se télécharge.
+3. Clique sur **SnepEye** : un fichier `.zip` se télécharge.
 
 Les artefacts sont **effacés par GitHub après 90 jours** (réglage par défaut) : relance une compilation si la ligne n'a plus de téléchargement.
 
 ## Étape 6 : décompresser et lancer
-1. **Clic droit sur le zip > Extraire tout...** dans un dossier simple, par exemple `C:\AR6DoF`. Ne lance pas le programme depuis l'intérieur du zip.
+1. **Clic droit sur le zip > Extraire tout...** dans un dossier simple, par exemple `C:\SnepEye`. Ne lance pas le programme depuis l'intérieur du zip.
 2. Si Windows a bloqué le fichier : clic droit sur le zip **avant** de l'extraire > *Propriétés* > coche **Débloquer** > OK.
 3. Double-clique **`SnepEye.exe`**. Windows peut afficher *« Windows a protégé votre ordinateur »* (le programme n'est pas signé) : clique **Informations complémentaires** puis **Exécuter quand même**.
 
-Le dossier contient : `SnepEye.exe` (fenêtre de contrôle), `ar6dof_probe.exe` (moteur de suivi), `ar6dof_audio.exe` (audio), `ar6dof_screen.dll` (capture d'écran pour Unity) et `calibration/`. **Garde-les ensemble.**
+Le dossier **SnepEye** contient : `SnepEye.exe` (la seule chose à ouvrir : fenêtre de contrôle), `SnepEyeTracker.exe` (moteur de suivi, lancé par SnepEye.exe), `SnepEyeAudio.exe` (audio, lancé par Unity), les `.dll` d'OpenCV, `calibration/` et `Unity-plugin/SnepEyeScreen.dll` (capture d'écran pour Unity, copiée toute seule dans le projet). **Garde le dossier entier ensemble.** Pour Unity, pose ce dossier `SnepEye` **à côté** de `Assets` (pas dedans).
 
 ## Étape 7 : premier réglage dans SnepEye.exe
 1. **Langue** : liste en bas à droite.
@@ -56,7 +56,7 @@ Le dossier contient : `SnepEye.exe` (fenêtre de contrôle), `ar6dof_probe.exe` 
 Eye tracking, bouche et audio sont **désactivés par défaut** : laisse les cases décochées si tu n'as pas le matériel.
 
 ## Étape 8 : Unity
-Suis [unity/README_UNITY.md](../../unity/README_UNITY.md) (copier le dossier `Assets/AR6DoF`, menu *AR6DoF > Creer la scene complete*).
+Suis [unity/README_UNITY.md](../../unity/README_UNITY.md) (copier le dossier `Assets/SnepEye`, menu *SnepEye > Creer la scene complete*).
 
 ## Ça ne marche pas ?
 - **Pas d'onglet Actions** : tu es peut-être sur un site qui n'est pas le dépôt GitHub, ou les Actions sont désactivées dans *Settings > Actions* (dépôt copié).

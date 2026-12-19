@@ -1,7 +1,7 @@
 #pragma once
 // Paquet de pose envoyé en UDP à Unity (80 octets, little-endian, version 3). Repère G :
 // X avant, Y gauche, Z haut (main droite), mètres et radians. Unity convertit
-// (voir unity/Assets/AR6DoF/Ar6dofPose.cs).
+// (voir unity/Assets/SnepEye/SnepEyePose.cs).
 //
 //   offset  type      contenu
 //        0  uint32    magic 0x44365241  (octets 'A','R','6','D')

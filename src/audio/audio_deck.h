@@ -1,5 +1,5 @@
 #pragma once
-// Platines DJ d'ar6dof_audio : une piste entiere decodee en memoire (stereo 48 kHz, 16 bits), son analyse (forme d'onde, tempo, premier temps) et la lecture
+// Platines DJ de SnepEyeAudio : une piste entiere decodee en memoire (stereo 48 kHz, 16 bits), son analyse (forme d'onde, tempo, premier temps) et la lecture
 // (tempo, pitch bend, boucle, synchro, egaliseur 3 bandes, filtre). Code portable, teste sous Linux (tests/audio_engine_test.cpp).
 //
 // Limites assumees :

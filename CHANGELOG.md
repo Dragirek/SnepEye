@@ -2,6 +2,27 @@
 
 Les versions les plus récentes sont en haut. Le mode d'emploi et la description actuelle des fonctions sont dans `README.md` et `unity/README_UNITY.md`.
 
+## v104 : tout s'appelle SnepEye, défilement corrigé, build plus rapide
+- **Renommage complet en SnepEye** (plus aucun `ar6dof` / `AR6DoF` dans le dépôt, sauf deux valeurs internes gardées pour relire les anciens fichiers de calibration, l'ancien nom Bluetooth de la télécommande et le petit code qui renomme les anciens fichiers) :
+
+  | Avant | Maintenant |
+  |---|---|
+  | `ar6dof_app` / `SnepEye.exe` | `SnepEye.exe` (inchangé : c'est le seul programme à ouvrir) |
+  | `ar6dof_probe.exe` | `SnepEyeTracker.exe` |
+  | `ar6dof_audio.exe` | `SnepEyeAudio.exe` |
+  | `ar6dof_screen.dll` | `SnepEyeScreen.dll` (rangée dans `Unity-plugin/` du paquet) |
+  | artefact `ar6dof-probe-win64` | artefact **`SnepEye`** (dossier unique : exe, DLL, `calibration/`, `Unity-plugin/`) |
+  | `unity/Assets/AR6DoF/` (`Ar6dof*.cs`) | `unity/Assets/SnepEye/` (`SnepEye*.cs`), classes et menus `SnepEye…` |
+  | `ar6dof_config.txt`, `ar6dof_eye*.txt`, `ar6dof_mouth*.txt`, `ar6dof_face_model.txt`, `ar6dof_calib.yml`, `ar6dof_audio.json`, `ar6dof_devices.json` | mêmes noms en `snepeye_…` : **renommés tout seuls au premier lancement** (rien à refaire) |
+  | dossiers `%APPDATA%\AR6DoF`, `Documents\AR6DoF`, `Images\AR6DoF` | `…\SnepEye` : déplacés tout seuls |
+  | `firmware/ar6dof_remote` (Bluetooth `AR6DoF-Remote`) | `firmware/snepeye_remote` (`SnepEye-Remote`) ; le programme accepte les deux noms, pas besoin de reflasher |
+  | `src/app/ar6dof_app.cpp`, `src/audio/ar6dof_audio.cpp`, `src/screen/ar6dof_screen.cpp` | `snepeye_app.cpp`, `snepeye_audio.cpp`, `snepeye_screen.cpp` |
+
+  Dans Unity : dossier `SnepEye` (programmes) à côté de `Assets`, scripts dans `Assets/SnepEye`. Les clés enregistrées par Unity (PlayerPrefs) changent de nom : les petits réglages Unity (cases yeux/bouche, volume des jeux…) repartent aux valeurs par défaut.
+- **SnepEye Config** : titres de cartes qui suivent le défilement, boutons et textes qui ne passent plus devant le titre ni la barre du bas (clip entre fenêtres), clics qui ne traversent plus les bandeaux, glissière affichée seulement si la page dépasse vraiment (les listes déroulantes comptaient leur liste ouverte), page Face tracking : textes de la zone d'aperçu sur deux lignes, plus rognés.
+- **Build GitHub** : paquets OpenCV compilés en Release seulement (triplet `x64-windows-release`, environ moitié moins de temps quand le cache est vide), cache sauvegardé même si la compilation échoue, dossier `vcpkg_installed` mis en cache, compilation des 4 cibles en parallèle.
+- Non vérifié : rien n'est compilé (Unity ni Windows) ; le renommage est mécanique (script) et relu par recherche des restes.
+
 ## v103 : correctif de compilation
 - `ar6dof_probe` ne compilait pas en v102 : `far` est une macro de `windows.h` (variable renommée dans `src/calib_session.h`). L'exe SnepEye et ar6dof_audio compilaient déjà.
 

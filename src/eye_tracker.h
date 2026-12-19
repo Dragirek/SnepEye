@@ -17,13 +17,13 @@ struct Options {
   int camL = -1, camR = -1;     // numéros de caméra OpenCV (-1 = pas de caméra pour cet oeil)
   int fps = 90;                 // cadence de traitement visée par oeil (la caméra peut aller plus vite : les images en trop sont ignorées)
   int backend = 0;              // 0 = MSMF (même numérotation que la liste des caméras), 1 = DSHOW
-  int reqW = 0, reqH = 0, reqFps = 0;   // mode choisi dans la page Yeux (0 = automatique : reglages de ar6dof_eye.txt puis repli)
+  int reqW = 0, reqH = 0, reqFps = 0;   // mode choisi dans la page Yeux (0 = automatique : reglages de snepeye_eye.txt puis repli)
   std::string reqFourcc = "auto";       // "mjpg" | "yuy2" | "none" (ne rien imposer) pour le mode choisi
   bool single = false;                  // une seule camera (camL) pour les deux yeux : moitie gauche de l'image = oeil gauche, moitie droite = oeil droit
   bool swap = false;                    // avec single : echange les deux moities (camera qui voit le visage de face : l'oeil gauche est a droite de l'image)
   int rotL = 0, rotR = 0;               // sens de chaque camera (camopen::Orient : 0 normal, 1 = 180, 2/3 = 90, 4/5 = miroirs)
   bool startEnabled = true;     // ouvrir les caméras tout de suite (sinon attendre la commande EYE 1)
-  std::string dataDir;          // dossier de ar6dof_eye.txt (réglages) et ar6dof_eye_cal.txt (étalonnage)
+  std::string dataDir;          // dossier de snepeye_eye.txt (réglages) et snepeye_eye_cal.txt (étalonnage)
 };
 
 void Start(const Options& o, LogFn log);

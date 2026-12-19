@@ -47,7 +47,7 @@ The computation usually takes **10 to 60 seconds**; do not close the page. The r
 - A **score out of 100**: 85+ excellent, 70+ good, 50+ fair (redo if possible), below that poor (redo).
 - **Plain warnings** (image not covered enough, board not flat, cameras swapped...).
 
-Click **Save and apply** (the old file is kept as `ar6dof_calib.prev.yml`). If the score is poor: **Redo the calibration** following the warnings.
+Click **Save and apply** (the old file is kept as `snepeye_calib.prev.yml`). If the score is poor: **Redo the calibration** following the warnings.
 
 ## Step 4: check the scale with a ruler (recommended)
 1. Click **Check the scale with a ruler**.

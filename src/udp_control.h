@@ -1,5 +1,5 @@
 #pragma once
-// Canal de commande minimal (UDP, 127.0.0.1) : Unity envoie un caractère, ar6dof_probe l'exécute comme une touche.
+// Canal de commande minimal (UDP, 127.0.0.1) : Unity envoie un caractère, SnepEyeTracker l'exécute comme une touche.
 // À inclure APRÈS <winsock2.h>.
 #include <winsock2.h>
 #include <ws2tcpip.h>

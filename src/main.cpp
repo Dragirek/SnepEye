@@ -1,6 +1,6 @@
-// ar6dof_probe : casque AR open source, étape 2 (tracking 6DoF).
+// SnepEyeTracker : casque AR open source, étape 2 (tracking 6DoF).
 //
-//  Fenêtre "ar6dof_probe" (caméras) :
+//  Fenêtre "SnepEyeTracker" (caméras) :
 //    s sauver une paire brute | r brut/rectifié | c qualité de la calibration
 //    x inverser gauche/droite | q quitter
 //  Fenêtre "orientation" (IMU en 3D) :
@@ -38,6 +38,7 @@
 #include <opencv2/core/ocl.hpp>
 
 #include "calib.h"
+#include "legacy_names.h"
 #include "calib_session.h"
 #include "camera_model_json.h"
 #include "ble_hub.h"
@@ -112,7 +113,7 @@ static Mat3 LoadMount() {
   return std::abs(t.Det() - 1.0) < 1e-3 ? t : Mat3();
 }
 
-// Horloge système haute résolution, commune à ar6dof_probe et à Unity (sert à horodater les poses).
+// Horloge système haute résolution, commune à SnepEyeTracker et à Unity (sert à horodater les poses).
 static double QpcSeconds() {
   static const LARGE_INTEGER freq = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return f; }();
   LARGE_INTEGER c;
@@ -237,7 +238,7 @@ static void ImuThread(std::string port, ImuState* st, VisionSnap* vs, UdpSender*
 static bool g_auto = false;
 static std::map<std::string, std::string> g_cfg;
 
-static std::string ConfigPath() { return ExeDir() + "\\ar6dof_config.txt"; }
+static std::string ConfigPath() { return ExeDir() + "\\snepeye_config.txt"; }
 static void LoadConfig() {
   std::ifstream f(ConfigPath());
   std::string line;
@@ -332,7 +333,7 @@ static std::string AskStr(const char* key, const std::string& q, const std::stri
   return v;
 }
 
-// Tout ce qui s'affiche dans la console est aussi écrit dans ar6dof_probe.log (utile quand Unity lance le programme sans fenêtre).
+// Tout ce qui s'affiche dans la console est aussi écrit dans SnepEyeTracker.log (utile quand Unity lance le programme sans fenêtre).
 class TeeBuf : public std::streambuf {
  public:
   TeeBuf(std::streambuf* a, std::streambuf* b) : a_(a), b_(b) {}
@@ -412,8 +413,8 @@ static void CaptureThread(std::function<bool(cv::Mat&)> grab, Mailbox* mb, Frame
     const double tSm = clk.Update(frameNo++, tRead);
     if (shareOn && !shareFailed) {
       if (!share->IsOpen()) {
-        if (share->Open("Local\\ar6dof_frame", f))
-          std::cout << "Passthrough : image partagee " << f.cols << "x" << f.rows << " (BGRA, Local\\ar6dof_frame)\n";
+        if (share->Open("Local\\snepeye_frame", f))
+          std::cout << "Passthrough : image partagee " << f.cols << "x" << f.rows << " (BGRA, Local\\snepeye_frame)\n";
         else {
           shareFailed = true;
           std::cout << "Passthrough : partage impossible (image BGR 8 bits requise)\n";
@@ -771,13 +772,13 @@ static void StereoPreviewThread(int ci, int ciR, int camW, int H, int fps, int f
   }
 }
 
-// ---- Mode services : ar6dof_probe --services ----------------------------------------------------------------------------------------
+// ---- Mode services : SnepEyeTracker --services ----------------------------------------------------------------------------------------
 // Ni camera stereo ouverte en permanence, ni suivi 6DoF, ni passthrough, ni Bluetooth : seulement ce qu'il faut pour regler le materiel
 // depuis SnepEye sans lancer Unity (calibration du montage de l'IMU, eye / mouth tracking, apercus des cameras).
 // Les yeux et la bouche n'ouvrent leurs cameras que pendant un apercu ou une calibration.
 static int RunServices() {
   g_auto = true;
-  std::cout << "=== ar6dof_probe : mode services (sans suivi 6DoF) ===\n";
+  std::cout << "=== SnepEyeTracker : mode services (sans suivi 6DoF) ===\n";
   _putenv_s("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0");   // sinon l'ouverture d'une camera MSMF peut prendre plusieurs dizaines de secondes
   ImuState imu;
   imu.mount = LoadMount();
@@ -834,7 +835,7 @@ static int RunServices() {
   std::thread stereo(StereoPreviewThread, ci, ciR, camW, H0, F0, SavedInt("backend", 0, 0, 1));
   std::thread pump(PreviewPump, true);
   UdpControl ctl;
-  if (!ctl.Open(9877)) std::cout << "Canal de commande (UDP 9877) indisponible : un autre ar6dof_probe tourne-t-il ?\n";
+  if (!ctl.Open(9877)) std::cout << "Canal de commande (UDP 9877) indisponible : un autre SnepEyeTracker tourne-t-il ?\n";
   std::cout << "Pret : pilotage par l'application (UDP 9877).\n";
   MountCal mcal;
   std::string lastMsg = mcal.msg;
@@ -887,7 +888,8 @@ static int RunServices() {
 int main(int argc, char** argv) {
   bool noBle = false, services = false;
   int cvThreads = 2;
-  std::ofstream logFile(ExeDir() + "\\ar6dof_probe.log", std::ios::trunc);
+  legacy::MigrateAll(ExeDir());   // anciens noms de fichiers (ar6dof_*) -> snepeye_*
+  std::ofstream logFile(ExeDir() + "\\SnepEyeTracker.log", std::ios::trunc);
   TeeBuf tee(std::cout.rdbuf(), logFile.rdbuf());
   std::streambuf* origCout = std::cout.rdbuf(&tee);
   std::cout << std::unitbuf;   // chaque ligne est écrite tout de suite (console ET fichier)
@@ -909,8 +911,8 @@ int main(int argc, char** argv) {
   cv::ocl::setUseOpenCL(false);   // pas de GPU OpenCL pour ces petits traitements : le transfert coute plus que le gain
   std::cout << "OpenCV : " << cvThreads << " thread(s) de calcul (option --cv-threads N)\n";
   LoadConfig();   // les réponses précédentes servent de valeurs par défaut, même sans --auto
-  if (g_auto && g_cfg.empty()) std::cout << "[auto] aucune configuration trouvee (" << ConfigPath() << ") : lance d'abord ar6dof_probe.exe SANS --auto.\n";
-  std::cout << "ar6dof_probe " << (g_auto ? "(--auto) " : "") << "- config : " << ConfigPath() << "\n";
+  if (g_auto && g_cfg.empty()) std::cout << "[auto] aucune configuration trouvee (" << ConfigPath() << ") : lance d'abord SnepEyeTracker.exe SANS --auto.\n";
+  std::cout << "SnepEyeTracker " << (g_auto ? "(--auto) " : "") << "- config : " << ConfigPath() << "\n";
   if (services) return RunServices();
   // Télécommande Bluetooth -> UDP local (Unity). Se reconnecte seule ; --no-ble pour la désactiver.
   struct BleStop { ~BleStop() { ar6ble::Stop(); ar6hub::Stop(); ar6eye::Stop(); ar6mouth::Stop(); } } bleStop;
@@ -919,7 +921,7 @@ int main(int argc, char** argv) {
   _putenv_s("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0");
 
   ResolveCameraIds();
-  std::cout << "=== ar6dof_probe ===\n\nCameras :\n";
+  std::cout << "=== SnepEyeTracker ===\n\nCameras :\n";
   auto cams = ListCameras();
   if (cams.empty()) { std::cout << "  aucune camera trouvee\n"; return 1; }
   for (size_t i = 0; i < cams.size(); i++) std::cout << "  [" << i << "] " << cams[i] << "\n";
@@ -992,11 +994,11 @@ int main(int argc, char** argv) {
     }
   }
 
-  // Calibration : format natif AR6DoF (fait par Unity > Calibration de la camera) ou fichiers RTAB-Map.
+  // Calibration : format natif SnepEye (fait par Unity > Calibration de la camera) ou fichiers RTAB-Map.
   StereoCalib calib, calibRaw;   // calibRaw : telle que calibree ; calib : exprimee dans le mode camera reellement utilise (ResolveCalib)
   bool haveCalib = false;
   std::string calibErr = "aucun dossier de calibration";
-  std::string dir = AskStr("calibdir", "\nDossier de calibration (ar6dof_calib.yml, sinon fichiers RTAB-Map ; '-' = aucune)", ExeDir() + "\\calibration");
+  std::string dir = AskStr("calibdir", "\nDossier de calibration (snepeye_calib.yml, sinon fichiers RTAB-Map ; '-' = aucune)", ExeDir() + "\\calibration");
   if (dir != "-") {
     if (LoadCalibAuto(dir, calib, calibErr)) {
       haveCalib = true;
@@ -1005,18 +1007,18 @@ int main(int argc, char** argv) {
         std::cout << "Module monte a l'envers (camroll = " << camRoll << ") : calibration " << (camRoll ? "retournee de 180 deg (gauche <-> droite)" : "remise a l'endroit")
                   << " ; le fichier sur disque n'est pas modifie.\n";
       }
-      std::cout << "Calibration chargee (" << calib.files << ", " << (calib.source == "ar6dof" ? "AR6DoF" : "RTAB-Map") << "), faite en "
+      std::cout << "Calibration chargee (" << calib.files << ", " << (calib.source == "ar6dof" ? "SnepEye" : "RTAB-Map") << "), faite en "
                 << calib.size.width << "x" << calib.size.height << " par oeil.\n";
       if (calib.source == "ar6dof")
         std::cout << "  modele " << calib.model << ", " << calib.views << " vues, erreur " << calib.rmsStereo << " px, ecart vertical " << calib.epiPx
                   << " px, mode camera " << calib.size.width << "x" << calib.size.height << " a " << calib.fps << " i/s, carreaux de "
                   << calib.squareMm << " mm.\n";
       // L'echelle metrique d'une calibration depend de la taille des carreaux de la mire saisie pendant la calibration.
-      // Une calibration AR6DoF a sa propre verification a la regle ; pour un import RTAB-Map on peut corriger avec la distance REELLE des objectifs.
+      // Une calibration SnepEye a sa propre verification a la regle ; pour un import RTAB-Map on peut corriger avec la distance REELLE des objectifs.
       double calibBase = cv::norm(calib.T) * 1000.0;
       std::cout << "Base entre les cameras dans la calibration : " << calibBase << " mm\n";
       if (calib.source == "ar6dof") {
-        std::cout << "(la base saisie a la main est ignoree pour une calibration AR6DoF : l'echelle vient de la taille des carreaux, verifiee a la regle)\n";
+        std::cout << "(la base saisie a la main est ignoree pour une calibration SnepEye : l'echelle vient de la taille des carreaux, verifiee a la regle)\n";
       } else {
         double saved = LoadBaseline();
         char defbuf[32];
@@ -1307,8 +1309,8 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(dst, ec);
         const std::filesystem::path nat = std::filesystem::path(dst) / NativeCalibName();
         if (std::filesystem::exists(nat, ec)) {
-          std::filesystem::remove(std::filesystem::path(dst) / "ar6dof_calib.prev.yml", ec);
-          std::filesystem::copy_file(nat, std::filesystem::path(dst) / "ar6dof_calib.prev.yml", ec);
+          std::filesystem::remove(std::filesystem::path(dst) / "snepeye_calib.prev.yml", ec);
+          std::filesystem::copy_file(nat, std::filesystem::path(dst) / "snepeye_calib.prev.yml", ec);
         }
         StereoCalib nc = calSess.Result().calib;
         nc.roll = camRoll;   // les images de la calibration sont déjà tournées (camroll) : le fichier le dit, il sera relu tel quel

@@ -33,7 +33,7 @@ namespace ws = winrt::Windows::Storage::Streams;
 namespace ar6ble {
 namespace {
 
-// Doivent être identiques à ceux du firmware ar6dof_remote.ino
+// Doivent être identiques à ceux du firmware snepeye_remote.ino
 const winrt::guid kService{0xa6d0f001, 0x5a1e, 0x4c7b, {0x9d, 0x3e, 0x6f, 0x2a, 0x8c, 0x1b, 0x00, 0x01}};
 const winrt::guid kChar{0xa6d0f001, 0x5a1e, 0x4c7b, {0x9d, 0x3e, 0x6f, 0x2a, 0x8c, 0x1b, 0x00, 0x02}};
 
@@ -54,7 +54,7 @@ struct Ctx {
 };
 
 // Paquet BLE (14 octets) : u8 boutons | u8 compteur | 4 x int16 quaternion (w,x,y,z) / 32767 | u32 micros
-// Paquet UDP (28 octets) : voir Ar6dofRemote.cs
+// Paquet UDP (28 octets) : voir SnepEyeRemote.cs
 void Forward(Ctx& c, const uint8_t* b, uint32_t n) {
   if (n < 14) return;
   int16_t qi[4];
@@ -110,7 +110,7 @@ uint64_t FindRemote(const LogFn& log) {
         bool ok = false;
         for (auto const& u : adv.ServiceUuids())
           if (u == kService) ok = true;
-        if (!ok && adv.LocalName() == L"AR6DoF-Remote") ok = true;
+        if (!ok && (adv.LocalName() == L"SnepEye-Remote" || adv.LocalName() == L"AR6DoF-Remote")) ok = true;   // « AR6DoF-Remote » : ancien nom du firmware (telecommande deja flashee)
         if (ok) found = a.BluetoothAddress();
       });
       watcher.Start();
@@ -183,7 +183,7 @@ void RunOnce(UdpSender& udp, const LogFn& log) {
   }
   if (!svc) {
     log(std::string("[ble] service de la telecommande introuvable") + (lastErr.empty() ? "" : " (" + lastErr + ")") +
-        " : si l'appareil AR6DoF-Remote est dans les parametres Bluetooth de Windows, SUPPRIME-le (Peripheriques > ... > Supprimer) puis rallume la telecommande ; nouvel essai");
+        " : si l'appareil SnepEye-Remote (ou AR6DoF-Remote) est dans les parametres Bluetooth de Windows, SUPPRIME-le (Peripheriques > ... > Supprimer) puis rallume la telecommande ; nouvel essai");
     dev.Close();
     SleepMs(1500);
     return;
@@ -235,9 +235,9 @@ void RunOnce(UdpSender& udp, const LogFn& log) {
 
   // Latence et robustesse : demande à Windows un intervalle de connexion court (7,5 à 15 ms au lieu de 30-50 ms). Plus l'intervalle est court,
   // moins les notifications attendent, et plus il y a d'occasions de réémettre un paquet perdu (obstacle). Fait APRES la connexion : si le pilote
-  // refuse (certains pilotes Realtek), il n'y a aucune conséquence. -DAR6DOF_BLE_NO_PREFERRED_PARAMS pour désactiver.
+  // refuse (certains pilotes Realtek), il n'y a aucune conséquence. -DSnepEye_BLE_NO_PREFERRED_PARAMS pour désactiver.
   wb::BluetoothLEPreferredConnectionParametersRequest prefReq{nullptr};
-#ifndef AR6DOF_BLE_NO_PREFERRED_PARAMS
+#ifndef SnepEye_BLE_NO_PREFERRED_PARAMS
   try {
     prefReq = dev.RequestPreferredConnectionParameters(wb::BluetoothLEPreferredConnectionParameters::ThroughputOptimized());
     int pst = static_cast<int>(prefReq.Status());

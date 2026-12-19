@@ -1,5 +1,5 @@
 #pragma once
-// Protocole texte entre Unity et ar6dof_probe pour piloter des appareils Bluetooth Low Energy (aucune dépendance Windows : testable).
+// Protocole texte entre Unity et SnepEyeTracker pour piloter des appareils Bluetooth Low Energy (aucune dépendance Windows : testable).
 //
 // Unity -> programme (UDP 127.0.0.1:9881), une commande par ligne :
 //   PING
