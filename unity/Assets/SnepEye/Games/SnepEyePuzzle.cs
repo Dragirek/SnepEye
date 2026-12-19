@@ -168,8 +168,34 @@ namespace SnepEye
             get
             {
                 int m = Math.Max(dim[0], Math.Max(dim[1], dim[2]));
-                return m <= 2 ? 12 : (m == 3 ? 20 : Math.Min(70, 15 + 3 * m));
+                return m <= 2 ? 12 : (m == 3 ? 20 : (m < 8 ? 15 + 3 * m : dim[0] + dim[1] + dim[2]));
             }
+        }
+
+        /// <summary>Petits puzzles : des tours au hasard. Grands (8 et plus) : CHAQUE couche de chaque axe est tournee une fois (quart de tour au hasard), dans un ordre au hasard :
+        /// aucune zone de couleur grossiere ne reste, et le nombre de tours (3 x N) reste raisonnable.</summary>
+        public List<Move> ScrambleMoves(Random rnd)
+        {
+            var list = new List<Move>();
+            int mx = Math.Max(dim[0], Math.Max(dim[1], dim[2]));
+            if (mx < 8)
+            {
+                Move? last = null;
+                for (int i = 0; i < ScrambleLength; i++) { var m = RandomMove(rnd, last); list.Add(m); last = m; }
+                return list;
+            }
+            for (int ax = 0; ax < 3; ax++)
+                for (int i = 0; i < dim[ax]; i++)
+                {
+                    var m = new Move(ax, i, i, SquareSection(ax) ? 1 + rnd.Next(3) : 2);
+                    if (CanTurn(m)) list.Add(m);
+                }
+            for (int i = list.Count - 1; i > 0; i--)
+            {
+                int j = rnd.Next(i + 1);
+                var t = list[i]; list[i] = list[j]; list[j] = t;
+            }
+            return list;
         }
 
         public static Move Inverse(Move m) { return new Move(m.axis, m.lo, m.hi, 4 - m.q); }

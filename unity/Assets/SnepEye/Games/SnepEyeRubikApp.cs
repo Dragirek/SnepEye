@@ -40,6 +40,8 @@ namespace SnepEye
         bool spin = true;
 
         Text statusText, countText, pauseText;
+        float[] scrDur;                        // duree de chaque tour du melange (somme = 5 s)
+        List<SnepEyePuzzle.Move>[] hiddenBefore;   // tours joues sans animation juste avant le tour anime d'indice i (grands puzzles)
         float solveElapsed, etaTimer;          // chrono de la resolution (hors pause) et rafraichissement du temps restant
 
         public SnepEyeRubikApp(SnepEyeDock d) : base(d, "rubik", "Rubik's Cube", "rubik", "Rubik's Cube, Pyraminx, Megaminx ou Skewb : melange-le, tourne-le ou regarde le solveur le resoudre en 3D, avec pause et compteur de mouvements.", 600f)
@@ -140,6 +142,7 @@ namespace SnepEye
         {
             if (curOn) { pz.Turn(cur); curOn = false; }
             queue.Clear(); qi = 0;
+            hiddenBefore = null;
             mode = Mode.Idle; paused = false;
             if (solving) { SnepEyeRubikSolver.Cancel = true; solving = false; }
             job = null;
@@ -187,13 +190,13 @@ namespace SnepEye
         // ---------------------------------------------------------------- actions
         /// <summary>Le melange demarre et finit doucement et va vite au milieu (la duree de chaque tour suit une courbe en cloche sur toute la sequence).
         /// La resolution, elle, garde une cadence constante : on la regarde tranquillement.</summary>
-        float ScrambleDur()
+        static float ScrambleSpeed(int j, int n)
         {
-            float f = (qi + 0.5f) / Mathf.Max(1, queue.Count);
-            float sn = Mathf.Sin(Mathf.PI * f);
-            float m = 0.16f + 0.84f * sn * sn;     // vitesse relative : 0,16 aux extremites, 1 au milieu
-            return 0.08f / m;
+            float sn = Mathf.Sin(Mathf.PI * (j + 0.5f) / Mathf.Max(1, n));
+            return 0.16f + 0.84f * sn * sn;     // vitesse relative : 0,16 aux extremites, 1 au milieu
         }
+
+        float ScrambleDur() { return scrDur != null && qi < scrDur.Length ? scrDur[qi] : 0.1f; }
 
         float Dur() { return Mathf.Clamp(0.9f / Mathf.Max(0.5f, speed), 0.06f, 1.6f); }
 
@@ -218,15 +221,21 @@ namespace SnepEye
         {
             if (Busy) return;
             ClearBanner(); bannerShown = false;
-            queue = new List<SnepEyePuzzle.Move>();
-            int len = pz.ScrambleLength;
-            SnepEyePuzzle.Move? last = null;
-            for (int i = 0; i < len; i++)
+            // le melange dure 5 s quelle que soit la taille : au plus 40 tours sont animes, les autres (grands cubes) sont joues sans animation entre deux tours animes
+            var all = pz.ScrambleMoves(rnd);
+            int len = all.Count;
+            int anim = Math.Min(len, 40), hid = len - anim;
+            queue = all.GetRange(hid, anim);
+            hiddenBefore = new List<SnepEyePuzzle.Move>[anim];
+            for (int j = 0; j < anim; j++)
             {
-                var m = pz.RandomMove(rnd, last);
-                queue.Add(m);
-                last = m;
+                int a = (int)((long)j * hid / anim), b = (int)((long)(j + 1) * hid / anim);
+                if (b > a) hiddenBefore[j] = all.GetRange(a, b - a);
             }
+            scrDur = new float[anim];
+            float sw = 0f;
+            for (int j = 0; j < anim; j++) { scrDur[j] = 1f / ScrambleSpeed(j, anim); sw += scrDur[j]; }
+            for (int j = 0; j < anim; j++) scrDur[j] *= 5f / sw;
             qi = 0; mode = Mode.Scramble;
             scrambleLen = len; userMoves = 0; solverMoves = 0;
             solution = new List<SnepEyePuzzle.Move>();
@@ -321,6 +330,12 @@ namespace SnepEye
                     return;
                 }
                 if (v3 != null && v3.Busy) return;   // le joueur tient une tranche : on attend qu'il la lache
+                if (mode == Mode.Scramble && hiddenBefore != null && qi < hiddenBefore.Length && hiddenBefore[qi] != null)
+                {
+                    foreach (var h in hiddenBefore[qi]) pz.Turn(h);   // tours sans animation (grands puzzles), puis l'image est refaite d'un coup
+                    hiddenBefore[qi] = null;
+                    if (v3 != null) v3.End();
+                }
                 cur = queue[qi];
                 curOn = true;
                 curT = 0f;

@@ -17,6 +17,8 @@ namespace SnepEye
         string MoveName(SnepEyePuzzle.Move m);
         SnepEyePuzzle.Move RandomMove(System.Random rnd, SnepEyePuzzle.Move? last);
         int ScrambleLength { get; }
+        /// <summary>La suite de mouvements d'un melange complet (pour un grand cube : chaque couche de chaque axe est tournee, plus aucune face grossiere).</summary>
+        List<SnepEyePuzzle.Move> ScrambleMoves(System.Random rnd);
         /// <summary>Angle en degres du mouvement (le plus court : un tiers de tour dans l'autre sens vaut -120).</summary>
         float MoveDegrees(SnepEyePuzzle.Move m);
     }
@@ -380,6 +382,14 @@ namespace SnepEye
                 return new SnepEyePuzzle.Move(id, 0, 0, 1 + rnd.Next(defs[id].order - 1));
             }
             return new SnepEyePuzzle.Move(0, 0, 0, 1);
+        }
+
+        public List<SnepEyePuzzle.Move> ScrambleMoves(System.Random rnd)
+        {
+            var list = new List<SnepEyePuzzle.Move>();
+            SnepEyePuzzle.Move? last = null;
+            for (int i = 0; i < ScrambleLength; i++) { var m = RandomMove(rnd, last); list.Add(m); last = m; }
+            return list;
         }
 
         public int ScrambleLength { get { return kind == Kind.Megaminx ? 40 : (kind == Kind.Pyraminx ? 20 : 16); } }

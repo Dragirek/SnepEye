@@ -2,6 +2,10 @@
 
 Les versions les plus récentes sont en haut. Le mode d'emploi et la description actuelle des fonctions sont dans `README.md` et `unity/README_UNITY.md`.
 
+## v110 : mélange en 5 secondes et complet
+- **Mélanger** dure 5 s quelle que soit la taille du puzzle (durées en cloche normalisées). Grands cubes (8 et plus) : chaque couche de chaque axe est tournée une fois dans un ordre au hasard (avant : 70 tours au plus, donc des faces encore grossières à 100x100x100). Au plus 40 tours sont animés ; les autres sont joués sans animation entre deux tours animés.
+- Non compilé ni testé dans Unity.
+
 ## v109 : Rubik sans fantôme noir, surlignage, chrono
 - **Fantôme noir** : le corps noir du puzzle restait en entier pendant qu'une couche tournait. Il est maintenant coupé avec la couche (cube : trois pavés ; Pyraminx, Megaminx, Skewb : coupe par le plan de la couche).
 - **Hauteur** : le puzzle est posé selon sa taille (plus bas qu'en v108 pour les puzzles à facettes) et le cube est un peu plus petit (14 cm). « Résolu ! » se pose au-dessus du puzzle au lieu de le traverser.
